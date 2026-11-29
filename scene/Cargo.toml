@@ -1,0 +1,14 @@
+[package]
+name = "scene"
+version.workspace = true
+edition = "2021"
+publish = false
+license.workspace = true
+repository.workspace = true
+description = "The backend-independent DrawList and renderer contract used by Aurora UI"
+
+# The frame's value and the backend's contract: the CPU-side `DrawList`, its vertices and batches,
+# and the `Renderer` trait a backend implements. Deliberately no dependencies — a renderer sees
+# this crate and nothing else of the app (no model, no UI, no MPD client), and the fact is the
+# Cargo graph rather than a sentence in a module doc.
+[dependencies]

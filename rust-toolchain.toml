@@ -1,0 +1,6 @@
+# Pin the compiler used by local development and CI so a formatting or lint change is deliberate.
+# The toolchain file is the only version selector in this standalone workspace.
+[toolchain]
+channel = "1.98.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

@@ -1,0 +1,51 @@
+[package]
+name = "ui"
+version.workspace = true
+edition = "2021"
+publish = false
+license.workspace = true
+repository.workspace = true
+description = "The Aurora UI document, layout and text toolkit: markup plus a binding becomes a DrawList"
+readme = "README.md"
+
+# The toolkit: a document becomes a tree, the tree becomes a frame.
+#
+# The markup parser (`xml`), the builder that resolves a document's bindings into a tree (`build`),
+# the tree's value and its vocabulary (`tree`), the taffy layout (`layout`), the hit test (`events`),
+# the text stack (`text`), the design tokens (`theme`) and the renderer into a `DrawList` (`render`).
+# A host's screens are documents this crate runs; the application is not here.
+#
+# The charter is the Cargo graph, not a sentence: `scene` (the frame's value and a backend's
+# contract), `canvas` (the vocabulary a plugin paints: `Op`, `Layer`, `Heart`, `SEPARATORS`)
+# and the two engines under it, `cosmic-text` and `taffy`. No window, GPU, Wayland, `libc` or
+# process crate; no application, player, plugin runtime or catalog: the interface's
+# words are installed by the host (`i18n::install`).
+[features]
+# FreeType is the desktop rasteriser and the reference for the scene captures; a phone build turns
+# it off and rasterises through cosmic-text's own swash backend (see `text.rs`).
+default = ["freetype", "fontconfig"]
+freetype = ["dep:freetype-rs"]
+# The system-font lookup (fontconfig on Linux). A phone supplies its faces itself and gets a graph
+# without the fontconfig parser at all.
+fontconfig = ["cosmic-text/fontconfig"]
+
+[dependencies]
+# The canvas vocabulary — the mark a slot draws (`Heart`) and the separator alphabet a caption
+# joins facts with. A crate of its own with no dependencies, so the toolkit draws the marks a
+# plugin paints without depending on the plugin runtime.
+canvas = { path = "../canvas" }
+# The frame's value and the backend's contract, re-exported as `crate::scene` so document
+# and rendering code can share one vocabulary.
+scene = { path = "../scene" }
+cosmic-text = { version = "0.14", default-features = false, features = ["std", "swash"] }
+freetype-rs = { version = "0.38.0", optional = true }
+taffy = { version = "0.15.0", default-features = false, features = [
+  "flexbox",
+  "grid",
+  "block_layout",
+  "std",
+  "taffy_tree",
+] }
+# Grapheme clusters for the fit: a label may lose a syllable, never half of one (and never end
+# on a dead consonant before the ellipsis).
+unicode-segmentation = "1"

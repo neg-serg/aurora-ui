@@ -1,0 +1,17 @@
+[package]
+name = "canvas"
+version.workspace = true
+edition = "2021"
+publish = false
+license.workspace = true
+repository.workspace = true
+description = "The dependency-free drawing vocabulary shared by Aurora UI documents and plugins"
+
+# The canvas a plugin paints and the toolkit draws: the primitive set (`Op`), the surfaces it may
+# land on (`Layer`), the marks that are design tokens rather than glyphs (`Heart`), the separator
+# alphabet a caption joins facts with, and the two budgets that bound a frame.
+#
+# Deliberately without dependencies, like the contract above it: a plugin and the toolkit both name
+# these types, and neither should inherit the other's graph to do it. The contract names them in
+# its own signatures and does not re-export them; `ui` depends on this crate directly, which is
+# what keeps the toolkit out of the plugin runtime.

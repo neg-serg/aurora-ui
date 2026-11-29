@@ -1,0 +1,6 @@
+# Keep the formatter configuration in the repository: `cargo fmt --all -- --check` uses it in
+# local development and CI. `max_width` matches the toolkit's upstream formatting.
+max_width = 110
+# The edition is the crates' (2021), spelled out so a workspace edition bump is a formatting decision
+# too: rustfmt follows this file, not `Cargo.toml`.
+edition = "2021"
