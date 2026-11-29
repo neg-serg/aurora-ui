@@ -261,6 +261,9 @@ pub struct Fonts {
     /// a bolder frame, and the weight belongs to the shaping options so the measure pass and the
     /// render pass agree. See [`FRAME_WEIGHT`] for why there is only one.
     bold: bool,
+    /// The closest available weights to the design's Medium and Bold, resolved once per family.
+    regular_weight: Weight,
+    bold_weight: Weight,
     /// GlyphKey -> atlas rect + placement. Without this the atlas would be re-filled every
     /// frame and would fill up (and then stop drawing text entirely) within seconds.
     /// Placements are kept in *physical* pixels, exactly as the atlas stores them.
@@ -446,6 +449,26 @@ fn main_face_id(db: &fontdb::Database, family: &str) -> Option<fontdb::ID> {
         .map(|face| face.id)
 }
 
+/// The nearest weight the selected family actually provides. cosmic-text's named-family match
+/// requires an exact weight, so requesting Medium from a Regular-only family would leave it.
+fn nearest_weight(weights: &[Weight], requested: Weight) -> Weight {
+    weights
+        .iter()
+        .copied()
+        .min_by_key(|weight| (weight.0.abs_diff(requested.0), weight.0))
+        .unwrap_or(requested)
+}
+
+fn family_weight(db: &fontdb::Database, family: &str, requested: Weight) -> Weight {
+    let weights: Vec<Weight> = db
+        .faces()
+        .filter(|face| face.style == Style::Normal && face.stretch == Stretch::Normal)
+        .filter(|face| face.families.iter().any(|(name, _)| name == family))
+        .map(|face| face.weight)
+        .collect();
+    nearest_weight(&weights, requested)
+}
+
 /// Whether the frame face can draw printable Basic Latin, not just symbols or emoji.
 fn family_covers_basic_latin(font_system: &mut FontSystem, family: &str) -> bool {
     main_face_id(font_system.db(), family)
@@ -536,6 +559,12 @@ impl Fonts {
             eprintln!("[fonts] the loaded set has no family");
         }
         let main_id = family.and_then(|name| main_face_id(font_system.db(), name));
+        let regular_weight = family.map_or(FRAME_WEIGHT, |name| {
+            family_weight(font_system.db(), name, FRAME_WEIGHT)
+        });
+        let bold_weight = family.map_or(Weight::BOLD, |name| {
+            family_weight(font_system.db(), name, Weight::BOLD)
+        });
         Self {
             font_system,
             family,
@@ -543,6 +572,8 @@ impl Fonts {
             atlas: Atlas::new(),
             atlas_dirty: false,
             bold: false,
+            regular_weight,
+            bold_weight,
             glyph_cache: HashMap::new(),
             cap_cache: HashMap::new(),
             shaped: HashMap::new(),
@@ -680,7 +711,12 @@ impl Fonts {
         // is the frame's decision (`frame_weight`), not the document's. The frame's answer is
         // `self.bold` (a skin's step); `bold` is the node's own — a document that asked for
         // `weight="bold"` on the one register it sets louder than the frame beside it.
-        let weight = frame_weight(face, self.bold || bold);
+        let requested = frame_weight(face, self.bold || bold);
+        let weight = match face {
+            Face::Symbols => requested,
+            _ if requested == Weight::BOLD => self.bold_weight,
+            _ => self.regular_weight,
+        };
         let family = match self.family {
             Some(name) => Family::Name(name),
             None => Family::SansSerif,
@@ -688,8 +724,8 @@ impl Fonts {
         Attrs::new().family(family).weight(weight)
     }
 
-    /// Move the frame's one weight to Bold (or back to Medium), for a skin that asks for a bolder
-    /// frame (`Theme::bold`, which is `vivid`).
+    /// Move the frame to its bold weight (or back to its regular weight), for a skin that asks for
+    /// a bolder frame (`Theme::bold`, which is `vivid`).
     ///
     /// The glyph atlas is keyed by the resolved font id, so the two weights coexist; only the
     /// cap/ink measurement caches name the logical face and have to be dropped when the weight
@@ -1372,6 +1408,16 @@ mod tests {
         // A symbols-only host still has a usable family for those symbols.
         let symbols = ["Noto Color Emoji", "Noto Emoji"];
         assert_eq!(preferred_family(&symbols, |_| false), Some(symbols[0]));
+    }
+
+    #[test]
+    fn the_requested_weight_is_one_the_family_has() {
+        let all = [Weight::NORMAL, Weight::MEDIUM, Weight::BOLD];
+        assert_eq!(nearest_weight(&all, Weight::MEDIUM), Weight::MEDIUM);
+        assert_eq!(nearest_weight(&all, Weight::BOLD), Weight::BOLD);
+        assert_eq!(nearest_weight(&[Weight::NORMAL], Weight::MEDIUM), Weight::NORMAL);
+        assert_eq!(nearest_weight(&[Weight::MEDIUM], Weight::BOLD), Weight::MEDIUM);
+        assert_eq!(nearest_weight(&[], Weight::MEDIUM), Weight::MEDIUM);
     }
 
     /// A line painted in two inks is measured as **one** string by the view that sizes its box, and
