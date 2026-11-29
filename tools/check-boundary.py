@@ -39,15 +39,27 @@ for crate in CRATES:
     if not (ROOT / crate / "LICENSE").is_file():
         problems.append(f"{crate}: LICENSE is missing")
 
-for crate in LEAVES:
-    dependencies = manifest(crate).get("dependencies", {})
-    if dependencies:
-        problems.append(f"{crate}: must stay dependency-free, found {', '.join(dependencies)}")
+def dependency_tables(document: dict):
+    sections = ("dependencies", "dev-dependencies", "build-dependencies")
+    for section in sections:
+        yield section, document.get(section, {})
+    for target in document.get("target", {}).values():
+        for section in sections:
+            yield f"target.{section}", target.get(section, {})
 
-ui_dependencies = manifest("ui").get("dependencies", {})
-unknown = set(ui_dependencies) - UI_DEPENDENCIES
-if unknown:
-    problems.append(f"ui: dependencies outside the whitelist: {', '.join(sorted(unknown))}")
+
+for crate in LEAVES:
+    for section, dependencies in dependency_tables(manifest(crate)):
+        if dependencies:
+            problems.append(f"{crate}: {section} must stay empty, found {', '.join(dependencies)}")
+
+ui_manifest = manifest("ui")
+for section, dependencies in dependency_tables(ui_manifest):
+    unknown = set(dependencies) - UI_DEPENDENCIES
+    if unknown:
+        problems.append(f"ui: {section} outside the whitelist: {', '.join(sorted(unknown))}")
+
+ui_dependencies = ui_manifest.get("dependencies", {})
 
 for local, expected in (("canvas", "../canvas"), ("scene", "../scene")):
     dependency = ui_dependencies.get(local, {})

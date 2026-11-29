@@ -53,14 +53,14 @@ document (XML) ──► build ──► Tree ──► measure ──► layout
 
 ## The charter, and what holds it
 
-Depends only on `scene`, `canvas`, `cosmic-text` and `taffy` (`freetype-rs` behind a
-feature); names no window, GPU, Wayland, `libc` or process crate; knows no MPD, no config, no
+Depends only on `scene`, `canvas`, `cosmic-text`, `taffy` and `unicode-segmentation`
+(`freetype-rs` behind a feature); names no window, GPU, Wayland, `libc` or process crate; knows no
 settings, no skin, no pane and no catalog — a host installs its words once through
 `i18n::install`, and a consumer that installs none gets the literals as written.
 `#![forbid(unsafe_code)]`.
 
-That is not only a paragraph — [`tools/check-boundary.py`](../tools/check-boundary.py) checks the
-Cargo graph, the SPDX headers and the absence of child-process calls. The CI tests both text
+That is not only a paragraph — [`tools/check-boundary.py`](../tools/check-boundary.py) checks
+declared dependency tables, SPDX headers and private host markers. The CI tests both text
 feature sets. A host still checks its own rendered frames; this repository ships no application
 screens or pixel fixtures.
 
