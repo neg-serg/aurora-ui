@@ -524,17 +524,28 @@ impl Fonts {
         Self::finish(font_system)
     }
 
-    /// A font stack supplied by the host instead of found on the machine: the mobile path.
+    /// A host-supplied stack before the rasteriser exists: the same database `from_sources` uses,
+    /// ready to be built on another thread and finished with [`Fonts::from_system`].
     ///
     /// `sources` is what `cosmic_text::fontdb` takes — raw bytes or files. The family that shapes
     /// the UI is chosen from what actually arrived, so an Android host loading `Roboto` gets
     /// `Roboto` rather than a missing-`Iosevka` fallback.
-    pub fn from_sources(sources: impl IntoIterator<Item = fontdb::Source>) -> Self {
-        Self::finish(FontSystem::new_with_fonts(sources))
+    pub fn system_from_sources(sources: impl IntoIterator<Item = fontdb::Source>) -> FontSystem {
+        FontSystem::new_with_fonts(sources)
     }
 
-    /// The same, from paths the host can reach. A path that fontdb cannot read is skipped by
-    /// fontdb; the caller keeps the list short (three weights, not a whole `/system/fonts`).
+    /// The path form of [`Fonts::system_from_sources`]. A path fontdb cannot read is skipped; the
+    /// caller keeps the list short (three weights, not a whole `/system/fonts`).
+    pub fn system_from_files(paths: impl IntoIterator<Item = PathBuf>) -> FontSystem {
+        Self::system_from_sources(paths.into_iter().map(fontdb::Source::File))
+    }
+
+    /// A font stack supplied by the host instead of found on the machine: the mobile path.
+    pub fn from_sources(sources: impl IntoIterator<Item = fontdb::Source>) -> Self {
+        Self::finish(Self::system_from_sources(sources))
+    }
+
+    /// The same, from paths the host can reach.
     pub fn from_files(paths: impl IntoIterator<Item = PathBuf>) -> Self {
         Self::from_sources(paths.into_iter().map(fontdb::Source::File))
     }
