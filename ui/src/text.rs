@@ -241,8 +241,8 @@ struct GlyphKey {
 pub struct Fonts {
     pub font_system: FontSystem,
     /// The family the loaded set actually has: `Iosevka` when the host supplied it, otherwise the
-    /// first family in the database. A host that hands over bundled or system faces must not keep
-    /// asking for a name that is not there.
+    /// first family whose frame face covers basic Latin, or the first family if none does. A host
+    /// that hands over bundled or system faces must not keep asking for a name that is not there.
     ///
     /// Leaked on purpose: it is one short family name per `Fonts`, and `Attrs` borrows it for the
     /// shaping call while the font system is borrowed mutably beside it — a `String` here would be
@@ -434,6 +434,38 @@ fn trim_dangling_virama(text: &str) -> String {
     format!("{prefix}…")
 }
 
+/// The face the frame uses for `family`, in the same order as cosmic-text's matches.
+///
+/// Extended faces are rejected because the frame asks for Normal stretch. Keeping this choice in
+/// one place makes the coverage check below describe the face the shaper will actually use.
+fn main_face_id(db: &fontdb::Database, family: &str) -> Option<fontdb::ID> {
+    db.faces()
+        .filter(|face| face.style == Style::Normal && face.stretch == Stretch::Normal)
+        .filter(|face| face.families.iter().any(|(name, _)| name == family))
+        .min_by_key(|face| (face.weight.0.abs_diff(FRAME_WEIGHT.0), face.id))
+        .map(|face| face.id)
+}
+
+/// Whether the frame face can draw printable Basic Latin, not just symbols or emoji.
+fn family_covers_basic_latin(font_system: &mut FontSystem, family: &str) -> bool {
+    main_face_id(font_system.db(), family)
+        .and_then(|id| font_system.get_font(id))
+        .is_some_and(|font| (' '..='~').all(|ch| font.rustybuzz().glyph_index(ch).is_some()))
+}
+
+/// Prefer Iosevka, then a text face; retain the first family when the set has no text face.
+fn preferred_family<'a>(
+    families: &[&'a str],
+    mut covers_basic_latin: impl FnMut(&str) -> bool,
+) -> Option<&'a str> {
+    families
+        .iter()
+        .copied()
+        .find(|family| *family == "Iosevka")
+        .or_else(|| families.iter().copied().find(|family| covers_basic_latin(family)))
+        .or_else(|| families.first().copied())
+}
+
 impl Fonts {
     pub fn new() -> Self {
         Self::finish(Self::system())
@@ -484,20 +516,17 @@ impl Fonts {
         Self::from_sources(paths.into_iter().map(fontdb::Source::File))
     }
 
-    fn finish(font_system: FontSystem) -> Self {
+    fn finish(mut font_system: FontSystem) -> Self {
         let family = {
-            let db = font_system.db();
-            let has_iosevka = db
-                .faces()
-                .any(|f| f.families.iter().any(|(name, _)| name == "Iosevka"));
-            if has_iosevka {
-                Some("Iosevka")
-            } else {
-                db.faces()
-                    .flat_map(|f| f.families.iter())
-                    .next()
-                    .map(|(name, _)| Box::leak(name.clone().into_boxed_str()) as &'static str)
+            let mut families = Vec::new();
+            for (name, _) in font_system.db().faces().flat_map(|face| &face.families) {
+                if !families.contains(name) {
+                    families.push(name.clone());
+                }
             }
+            let names: Vec<&str> = families.iter().map(String::as_str).collect();
+            preferred_family(&names, |name| family_covers_basic_latin(&mut font_system, name))
+                .map(|name| Box::leak(name.to_owned().into_boxed_str()) as &'static str)
         };
         if let Some(name) = &family {
             if *name != "Iosevka" {
@@ -506,20 +535,7 @@ impl Fonts {
         } else {
             eprintln!("[fonts] the loaded set has no family");
         }
-        // The face the frame's own script is set in, found in the order cosmic-text sorts its
-        // matches (`FontMatchKey`: weight distance, then weight, then id) after its own style
-        // filter, so the cmap `fallback_spans` reads is the one the shaper will use. The Extended
-        // Iosevka faces are rejected here for the same reason the shaper rejects them: their
-        // stretch is not Normal, and the frame asks for Normal.
-        let main_id = family.and_then(|name| {
-            font_system
-                .db()
-                .faces()
-                .filter(|face| face.style == Style::Normal && face.stretch == Stretch::Normal)
-                .filter(|face| face.families.iter().any(|(family, _)| family == name))
-                .min_by_key(|face| (face.weight.0.abs_diff(FRAME_WEIGHT.0), face.id))
-                .map(|face| face.id)
-        });
+        let main_id = family.and_then(|name| main_face_id(font_system.db(), name));
         Self {
             font_system,
             family,
@@ -1338,6 +1354,26 @@ impl Fonts {
 mod tests {
     use super::*;
 
+    #[test]
+    fn iosevka_remains_the_preferred_family() {
+        let families = ["DejaVu Sans", "Iosevka", "Noto Color Emoji"];
+        let selected = preferred_family(&families, |_| {
+            panic!("Iosevka is preferred without a coverage probe")
+        });
+        assert_eq!(selected, Some("Iosevka"));
+    }
+
+    #[test]
+    fn a_basic_latin_family_beats_an_emoji_only_family() {
+        let families = ["Noto Color Emoji", "DejaVu Sans", "Noto Sans"];
+        let selected = preferred_family(&families, |family| family == "DejaVu Sans");
+        assert_eq!(selected, Some("DejaVu Sans"));
+
+        // A symbols-only host still has a usable family for those symbols.
+        let symbols = ["Noto Color Emoji", "Noto Emoji"];
+        assert_eq!(preferred_family(&symbols, |_| false), Some(symbols[0]));
+    }
+
     /// A line painted in two inks is measured as **one** string by the view that sizes its box, and
     /// as the **runs** between its marks by the painter (`ui::render::separator_runs`). The two have
     /// to agree inside half a pixel: the queue row's artist box is the whole line's measure, and a
@@ -1580,6 +1616,14 @@ mod tests {
         })
     }
 
+    /// Whether the chosen frame face can draw `ch` itself, without fallback.
+    fn has_main_cover(fonts: &mut Fonts, ch: char) -> bool {
+        fonts
+            .main_id
+            .and_then(|id| fonts.font_system.get_font(id))
+            .is_some_and(|font| font.rustybuzz().glyph_index(ch).is_some())
+    }
+
     /// A script the frame's face has no glyph for is drawn by the host's own face — and by a face at
     /// NORMAL weight, not by whatever broad font happens to sit at the frame's exact weight.
     ///
@@ -1600,7 +1644,9 @@ mod tests {
             ("Thai", "ไทย"),
             ("Hebrew", "שלום"),
         ] {
-            if !has_normal_cover(&mut fonts, text.chars().next().unwrap()) {
+            let first = text.chars().next().unwrap();
+            let main_has_cover = has_main_cover(&mut fonts, first);
+            if !main_has_cover && !has_normal_cover(&mut fonts, first) {
                 // A host with no face for the script has nothing to fall back to; the check that
                 // matters is the one where the host does have it.
                 eprintln!("[fonts] {script}: the host has no NORMAL-weight face; skipped");
@@ -1618,6 +1664,11 @@ mod tests {
                 glyphs[0].1,
                 glyphs[0].2
             );
+            if main_has_cover {
+                // Arial, for example, can draw Arabic itself; that is not a fallback failure.
+                assert_eq!(glyphs[0].1, main, "{script} left the frame's own face");
+                continue;
+            }
             assert_eq!(
                 glyphs[0].2,
                 Weight::NORMAL,
