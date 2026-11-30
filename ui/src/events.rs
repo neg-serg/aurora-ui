@@ -257,7 +257,10 @@ pub fn row_index(path: &str) -> Option<usize> {
         // `choice[N]` is the settings tab's flat collection of value buttons: the document places
         // them absolutely, so `choice[2]` is the button the frame drew second, which is exactly
         // the index `settings_buttons` holds. Without it a phone's tap on a chip answered nothing.
-        for prefix in ["row[", "cell[", "tab[", "choice["] {
+        // `field[N]` is the third form of the same thing: the tag editor and the headphones panel
+        // draw their rows as `<row id="field">`, so a form's row has no `row[` to parse and the
+        // phone's editor answered nothing (found by composing the form and asking for its hits).
+        for prefix in ["row[", "cell[", "tab[", "choice[", "field["] {
             if let Some(rest) = part.strip_prefix(prefix) {
                 let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
                 if !digits.is_empty() {
