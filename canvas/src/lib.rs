@@ -75,6 +75,65 @@ impl Heart {
     }
 }
 
+/// The family marks of the moods screen, in the design's *second* face.
+///
+/// Seven shapes the effect stage draws as line art — the design's own words for them: sunrise over
+/// the sea, campfire on stones, night, forest pond, climbing ivy, stone arch, astral harp. A plugin
+/// does not draw a curve: it names the mark, and the frame owns the strokes, the antialiasing and
+/// the 24-unit box. Like [`Heart`], this is a design token rather than a glyph, which is why a mark
+/// survives a font change and the palette audit can see its ink.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    /// The positive end: the sun coming up out of the water.
+    Bright,
+    /// Heat and motion: a campfire on stones.
+    Energy,
+    /// The quiet end: the forest pond, with the moon over it.
+    Calm,
+    /// The cinematic and the sad: the night, its low moon and its hills.
+    Dark,
+    /// The romantic end: climbing ivy.
+    Love,
+    /// The work-day vocabulary: a stone arch.
+    Work,
+    /// The musical mood: the astral harp.
+    Music,
+}
+
+impl Mark {
+    /// The mode the effect stage branches on: `6 + index` in `bg.frag`. One number per mark, and the
+    /// index is the enum's order, so the two lists cannot drift without a test failing.
+    pub fn mode(self) -> f32 {
+        6.0 + self.index() as f32
+    }
+
+    /// Where the mark sits in the family order — also its mode's offset.
+    pub fn index(self) -> u8 {
+        match self {
+            Mark::Bright => 0,
+            Mark::Energy => 1,
+            Mark::Calm => 2,
+            Mark::Dark => 3,
+            Mark::Love => 4,
+            Mark::Work => 5,
+            Mark::Music => 6,
+        }
+    }
+
+    /// The word the tree dump prints. Stable: a dump is compared.
+    pub fn name(self) -> &'static str {
+        match self {
+            Mark::Bright => "bright",
+            Mark::Energy => "energy",
+            Mark::Calm => "calm",
+            Mark::Dark => "dark",
+            Mark::Love => "love",
+            Mark::Work => "work",
+            Mark::Music => "music",
+        }
+    }
+}
+
 /// One primitive a plugin asked for, in slot-local logical units.
 ///
 /// Deliberately a closed set. A plugin does not hand the runtime a draw list it built, it names a
@@ -196,6 +255,17 @@ pub enum Op {
         key: String,
         color: [f32; 4],
     },
+    /// One family mark, in the slot's own units: the box is the design's 24-unit square, the ink is
+    /// the family's token, and the shape is the frame's — see [`Mark`]. One primitive, not a path a
+    /// plugin composed: the stage draws the strokes, so a mark costs a quad and no geometry.
+    Mark {
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        mark: Mark,
+        color: [f32; 4],
+    },
 }
 
 /// The most cells one waterfall may carry: 4096 × 1024 is a whole-track spectrogram at the bar's
@@ -225,7 +295,8 @@ impl Op {
             Op::Rect { color, .. }
             | Op::Text { color, .. }
             | Op::Heart { color, .. }
-            | Op::Image { color, .. } => *color,
+            | Op::Image { color, .. }
+            | Op::Mark { color, .. } => *color,
             // A waterfall's colours are its ramp, and the ramp is checked as a whole by the
             // palette audit: the first stop is the token a caption would sit on.
             Op::Waterfall { ramp, .. } => ramp[0],

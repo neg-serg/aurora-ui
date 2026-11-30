@@ -101,6 +101,10 @@ pub enum Kind {
     /// [`Props::heart`] and the ink in `style.ink`. Its own kind so the palette audit and the
     /// tree dump see a named mark rather than an effect quad with numbers.
     Heart,
+    /// A family mark: the moods screen's second face, seven line shapes the effect stage draws in
+    /// `bg.frag`. Named in [`Props::family_mark`], inked by `style.ink` — the same division as the
+    /// heart, because a plugin that composed its own path would be a second drawing language.
+    FamilyMark,
 }
 
 impl Kind {
@@ -116,6 +120,7 @@ impl Kind {
             Kind::Waterfall => "waterfall",
             Kind::Icon => "icon",
             Kind::Heart => "heart",
+            Kind::FamilyMark => "family-mark",
             Kind::Image => "image",
             Kind::Picture => "picture",
         }
@@ -346,6 +351,9 @@ pub struct Props {
     /// filled heart, [`crate::canvas::Heart::Disliked`] a cracked one. The ink is `style.ink`,
     /// snapped from the plugin's colour like every other named token.
     pub heart: Option<crate::canvas::Heart>,
+    /// The family mark a `FamilyMark` node draws: the seven shapes the moods screen's second face
+    /// is made of. The ink is `style.ink`, snapped from the plugin's colour like every other mark.
+    pub family_mark: Option<crate::canvas::Mark>,
     /// A drawn mark instead of a glyph: `folder` is the two rounded rects a directory row leads with.
     /// Shapes rather than a symbol because the mark is part of the design's language, not a character
     /// that happens to be in the font.
@@ -981,6 +989,10 @@ impl Tree {
             // has to answer "which heart is this" without a screenshot.
             if let Some(heart) = node.props.heart {
                 j.str("heart", heart.name());
+            }
+            // A family mark's shape, by the word the shader and the plugin share.
+            if let Some(mark) = node.props.family_mark {
+                j.str("mark", mark.name());
             }
             if let Some(surface) = node.style.surface {
                 j.str("surface", surface);

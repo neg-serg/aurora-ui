@@ -1585,6 +1585,34 @@ fn draw_node(
         Kind::Slot => {
             // A plugin slot paints nothing of its own: its ops arrive as child nodes.
         }
+        Kind::FamilyMark => {
+            if let Some(mark) = node.props.family_mark {
+                // One effect quad, mode 6..12 in the background effect shader: the ink is the
+                // snapped family token and the shape is the stage's. Like the heart, the mark is a
+                // fact — no plate, no shadow, no animation, only coverage.
+                let mut ink = node
+                    .style
+                    .ink
+                    .and_then(|token| th.get(token))
+                    .unwrap_or(th.text_dim);
+                if let Some(alpha) = node.style.alpha {
+                    ink[3] = alpha;
+                }
+                list.effect(
+                    rect.x,
+                    rect.y,
+                    rect.w,
+                    rect.h,
+                    mark.mode(),
+                    0.0,
+                    1.0,
+                    0.0,
+                    ink,
+                    ink,
+                );
+                emitted += 1;
+            }
+        }
         Kind::Heart => {
             if let Some(state) = node.props.heart {
                 // One effect quad, mode 4 in the background effect shader: the state rides in the
