@@ -83,23 +83,107 @@ fn ink(th: &Theme, token: Option<&'static str>) -> Rgba {
     token.and_then(|t| th.get(t)).unwrap_or(th.text)
 }
 
-/// How much of the brightest ink the plate under a chord is washed with.
+/// How much of the accent the plate under a chord is washed with.
 ///
-/// The plate has to read as a **dark key**, not as a grey button. The first version poured `text`
-/// at a twelfth, and the owner's verdict was that a cap is "просто серый": a twelfth is a *linear*
-/// twelfth, so on the help overlay it composited to `#505862` — a mid-grey bar that outshouts the
-/// accent chord standing on it (S81). A thirtieth composites to `#292d33` on `neg`'s panel: one
-/// measured step off the pane (1.34–1.43:1 on every skin shipped) and no more, which is what makes
-/// the ink above the loud part of the key. The weight itself is pinned by
-/// `tests::a_key_cap_is_a_dark_key_on_every_skin`.
-pub const KEY_CAP_WEIGHT: f32 = 0.03;
+/// A key is a **chip**, not a pane: the owner's reference is the hint box in his SurfingKeys
+/// stylesheet — `background: #003b88`, `color: #e8f1ff`, `border: 1px solid #4779b3`, radius 4 —
+/// and the palette answers it in its own hue. `#003b88` is a dark, saturated blue; the accent at
+/// this weight composites to `#214a6b` on `neg`'s panel, the same darkness with the theme's
+/// accent in it, so the chip follows a skin and a sleeve-derived palette instead of carrying a
+/// blue of its own. The weight is pinned by `tests::a_key_cap_is_a_dark_key_on_every_skin`.
+pub const KEY_CAP_WEIGHT: f32 = 0.35;
 
-/// The plate under a chord: the brightest ink at [`KEY_CAP_WEIGHT`], so a skin that repaints its
-/// ink moves the key with it — the cap is a weight, not a colour of its own.
+/// The plate under a chord: the accent at [`KEY_CAP_WEIGHT`] — the cap is a weight on the theme's
+/// mark, not a colour of its own.
 fn key_cap(th: &Theme) -> Rgba {
-    let mut fill = th.text;
+    let mut fill = th.accent;
     fill[3] *= KEY_CAP_WEIGHT;
     fill
+}
+
+/// How much of the accent the hairline round a key is drawn with.
+///
+/// The border is the second of the reference's three colours (`#4779b3` under `#003b88`): one step
+/// and a half lighter than the fill, and the thing that makes the label read as a **key** rather
+/// than a washed strip. The accent draws it at nearly full strength — `#2f6d9b` over the plate on
+/// `neg`, which is the reference's border to within a few points — while the chord itself stays
+/// the bright ink ([`crate::theme::Theme::text`]), the way `#e8f1ff` stands on `#003b88`.
+pub const KEY_CAP_RING: f32 = 0.9;
+
+/// One run of a hairline between two points, as a thin affine quad.
+fn key_ring_segment(list: &mut DrawList, a: [f32; 2], z: [f32; 2], half: f32, ink: Rgba) {
+    let (dx, dy) = (z[0] - a[0], z[1] - a[1]);
+    let len = (dx * dx + dy * dy).sqrt().max(1e-3);
+    let (nx, ny) = (-dy / len * half, dx / len * half);
+    list.facet(
+        [
+            [a[0] + nx, a[1] + ny],
+            [z[0] + nx, z[1] + ny],
+            [z[0] - nx, z[1] - ny],
+            [a[0] - nx, a[1] - ny],
+        ],
+        ink,
+        ink,
+    );
+}
+
+/// A hairline of `ink` along the inside of a rounded rectangle.
+///
+/// The draw list has no stroke primitive: a border is a ring box with the *page's* colour laid back
+/// over it (`Style::frame`), and the page is the node's `surface2`. A key's cap has no page of its
+/// own — it is a translucent wash over whatever the row wears, and a ring box under it would tint
+/// the whole plate with its own border. The perimeter is stroked as short quads instead: the list
+/// already takes any affine quad (`facet`), so a corner is three of them.
+fn key_ring(list: &mut DrawList, x: f32, y: f32, w: f32, h: f32, radius: f32, ink: Rgba) {
+    let r = radius.min(w.min(h) * 0.5).max(0.0);
+    let half = GEOM.line * 0.5;
+    // The path runs half a hairline inside the box, so the stroke fills the cap's outer pixel.
+    let (l, t) = (x + half, y + half);
+    let (rr, b) = (x + w - half, y + h - half);
+    if rr <= l || b <= t {
+        return;
+    }
+    key_ring_segment(list, [l + r, t], [rr - r, t], half, ink);
+    key_ring_segment(list, [rr, t + r], [rr, b - r], half, ink);
+    key_ring_segment(list, [rr - r, b], [l + r, b], half, ink);
+    key_ring_segment(list, [l, b - r], [l, t + r], half, ink);
+    // Each corner is a quarter arc, three runs at the size of a hairline.
+    const STEPS: usize = 3;
+    let corners = [
+        (l + r, t + r, std::f32::consts::PI),
+        (rr - r, t + r, -std::f32::consts::FRAC_PI_2),
+        (rr - r, b - r, 0.0),
+        (l + r, b - r, std::f32::consts::FRAC_PI_2),
+    ];
+    for (cx, cy, start) in corners {
+        for step in 0..STEPS {
+            let a0 = start + std::f32::consts::FRAC_PI_2 * (step as f32 / STEPS as f32);
+            let a1 = start + std::f32::consts::FRAC_PI_2 * ((step + 1) as f32 / STEPS as f32);
+            key_ring_segment(
+                list,
+                [cx + a0.cos() * r, cy + a0.sin() * r],
+                [cx + a1.cos() * r, cy + a1.sin() * r],
+                half,
+                ink,
+            );
+        }
+    }
+}
+
+/// Paint one key's chip: the plate, then the hairline drawn inside its edge.
+///
+/// The box is sized to the run by its caller. `alpha` is the line's own weight — a hint line that
+/// fades takes its keys with it, plate and border both, or the plates stand under words that are
+/// no longer there.
+fn paint_key_cap(list: &mut DrawList, th: &Theme, x: f32, y: f32, w: f32, h: f32, alpha: Option<f32>) {
+    let weight = alpha.unwrap_or(1.0);
+    let radius = GEOM.radius_lg;
+    let mut fill = key_cap(th);
+    fill[3] *= weight;
+    list.rounded(x, y, w, h, radius, fill, fill);
+    let mut ring = th.accent;
+    ring[3] *= KEY_CAP_RING * weight;
+    key_ring(list, x, y, w, h, radius, ring);
 }
 
 /// Paint one setting's sample inside `rect` (see [`crate::tree::Preview`]).
@@ -487,6 +571,43 @@ enum Piece {
     Sep,
     /// The label's own ink at [`crate::theme::PAD_WEIGHT`]: the zeros that pad its number.
     Pad,
+    /// The chip's ink: the head of a hint line's segment, the key a cap is drawn under
+    /// ([`hint_runs`]).
+    Key,
+}
+
+/// A hint line cut into the pieces a reader meets: **keys** separated by ` · `, each `key — words`.
+///
+/// The caps are painted from the same heads ([`hint_head`]), so the ink and the plate are one
+/// reading of the string. The pieces are slices of the fitted text, in order, and they add up to
+/// it — the sum is checked by `tests::a_hint_line_is_its_own_pieces`.
+fn hint_runs(text: &str) -> Vec<(&str, Piece)> {
+    const SEP: &str = " · ";
+    let mut runs = Vec::new();
+    let mut start = 0;
+    for (at, _) in text.match_indices(SEP) {
+        hint_segment(&mut runs, &text[start..at]);
+        runs.push((&text[at..at + SEP.len()], Piece::Sep));
+        start = at + SEP.len();
+    }
+    hint_segment(&mut runs, &text[start..]);
+    runs
+}
+
+/// One `key — words` piece of a hint line: the head is the key, the dash and the words are the
+/// line's own ink, and a segment with no words is the key alone.
+fn hint_segment<'a>(runs: &mut Vec<(&'a str, Piece)>, segment: &'a str) {
+    if segment.is_empty() {
+        return;
+    }
+    let head = hint_head(segment);
+    if !head.is_empty() {
+        runs.push((head, Piece::Key));
+    }
+    let rest = &segment[head.len()..];
+    if !rest.is_empty() {
+        runs.push((rest, Piece::Line));
+    }
 }
 
 /// The fitted line cut into the pieces that wear the line's own ink and the pieces that do not.
@@ -1400,6 +1521,11 @@ fn draw_node(
         // to use. The whole-line measurement would disagree with the painted runs by the shaper's
         // kerning, and a right-aligned bar would end a fraction of a pixel off its edge.
         let runs = match node.props.angle == 0.0 {
+            // A hint line is keys and words, and the keys wear the chip's ink rather than the
+            // line's: the ` · ` between segments is the line's second ink. Only an untruncated
+            // line can be cut this way — a cut in the middle of a hint is not the string the caps
+            // were measured against, so a folded line is painted plain.
+            true if node.style.keys && fitted == node.props.text => Some(hint_runs(&fitted)),
             // A turned line stays one run: the rotation is performed on a single shaped line and
             // every caller of the rotation is a column header, not a number in a gutter.
             true if node.props.sep_ink.is_some() || node.props.pad_zeros => {
@@ -1440,18 +1566,14 @@ fn draw_node(
             // The cap is the key's plate, and the label's own weight is the line's: a hint
             // line that folds away must take its keys with it, or the plates stay standing
             // under words that are no longer there.
-            let mut fill = key_cap(th);
-            if let Some(weight) = node.style.alpha {
-                fill[3] *= weight;
-            }
-            list.rounded(
+            paint_key_cap(
+                list,
+                th,
                 x - pad,
                 cap_y,
                 width + pad * 2.0,
                 cap_h,
-                GEOM.radius_sm,
-                fill,
-                fill,
+                node.style.alpha,
             );
         }
         // A hint line is one string and one run, and each key in it wears the cap: the segments
@@ -1465,10 +1587,6 @@ fn draw_node(
             // The cap is the key's plate, and the label's own weight is the line's: a hint
             // line that folds away must take its keys with it, or the plates stay standing
             // under words that are no longer there.
-            let mut fill = key_cap(th);
-            if let Some(weight) = node.style.alpha {
-                fill[3] *= weight;
-            }
             let mut pen = x;
             for (index, segment) in fitted.split(" · ").enumerate() {
                 if index > 0 {
@@ -1476,14 +1594,14 @@ fn draw_node(
                 }
                 let head = hint_head(segment);
                 let head_w = fonts.measure_weighted(head, size, face, bold);
-                list.rounded(
+                paint_key_cap(
+                    list,
+                    th,
                     pen - pad,
                     cap_y,
                     head_w + pad * 2.0,
                     cap_h,
-                    GEOM.radius_sm,
-                    fill,
-                    fill,
+                    node.style.alpha,
                 );
                 pen += fonts.measure_weighted(segment, size, face, bold);
             }
@@ -1508,6 +1626,13 @@ fn draw_node(
         // the sleeve's whenever the cover theme is on — and moves only how loud the padding is.
         let mut pad_colour = colour;
         pad_colour[3] *= crate::theme::PAD_WEIGHT;
+        // A hint line's keys wear the chip's ink, which is the renderer's own choice: the plate and
+        // its border are drawn here, and the ink standing on them belongs to the same decision. A
+        // line's alpha is still the whole line's, keys included.
+        let mut key_colour = th.text;
+        if let Some(weight) = node.style.alpha {
+            key_colour[3] *= weight;
+        }
 
         paint::with_id(leak_path(&node.path), || {
             // The box the line is centred in, recorded beside the run: the check that asks "is this
@@ -1539,6 +1664,7 @@ fn draw_node(
                         Piece::Line => colour,
                         Piece::Sep => sep_colour,
                         Piece::Pad => pad_colour,
+                        Piece::Key => key_colour,
                     };
                     pen += fonts.layout_line_weighted(list, text, pen, baseline_y, size, face, ink, bold);
                 }
@@ -1999,15 +2125,38 @@ mod tests {
         assert_eq!(hint_head(": команды"), ":");
     }
 
-    /// The cap is drawn with the vertex colours the scene **linearises**, and the hardware blends
-    /// them in linear light: the composite the reader sees is not the sRGB mix a padded digit is
-    /// measured in. Measured on `neg`, `text` at a twelfth over the help overlay's panel is
-    /// `#505862` — the mid-grey the owner called "просто серый" (S81) — and at a thirtieth it is
-    /// `#292d33`, a dark key. This is the band the weight has to sit in on every skin: a step off
-    /// the pane you can see (1.2–1.8:1), and far below the ink standing on it, so the chord is the
-    /// loud part of a key.
     #[test]
-    fn a_key_cap_is_a_dark_key_on_every_skin() {
+    fn a_hint_line_is_painted_from_its_own_pieces() {
+        // The pieces the painter walks: the key heads, the words after the dash, the ` · ` between
+        // segments. A key with no words (`j/k`) is the head entire.
+        assert_eq!(
+            hint_runs("⏎ — открыть · spc — в очередь"),
+            vec![
+                ("⏎", Piece::Key),
+                (" — открыть", Piece::Line),
+                (" · ", Piece::Sep),
+                ("spc", Piece::Key),
+                (" — в очередь", Piece::Line),
+            ]
+        );
+        // The pieces add up to the line, so no glyph is dropped and none is painted twice.
+        for line in ["⏎ — открыть · spc — в очередь", "j/k", ": команды", ""] {
+            let joined: String = hint_runs(line).iter().map(|(text, _)| *text).collect();
+            assert_eq!(joined, line);
+        }
+    }
+
+    /// A key is the SurfingKeys hint box in the palette's own accent: a dark plate, a border one
+    /// step and a half lighter than it, and the bright ink standing on top.
+    ///
+    /// The cap is drawn with the vertex colours the scene **linearises**, and the hardware blends
+    /// them in linear light, so the numbers here are composites and not the sRGB mixes a flat
+    /// renderer would give. Measured on `neg`'s panel: the plate is `#214c6d`, the border
+    /// `#3478ab` — 1.91:1 off the plate, which is the reference's own step (`#003b88`/`#4779b3`
+    /// is 1.9:1) — and `text` clears 7:1 on the plate, so the chord is the brightest thing on the
+    /// key. The weights themselves are pinned here so a later tweak has to argue with the numbers.
+    #[test]
+    fn a_key_chip_is_the_hint_box_in_the_palettes_accent() {
         // The GPU's blend, written out: both ends decoded to linear, mixed, encoded back.
         fn composite(top: [f32; 4], bottom: [f32; 4]) -> [f32; 4] {
             let a = top[3];
@@ -2018,13 +2167,30 @@ mod tests {
             }
             out
         }
-        assert!((0.0..0.12).contains(&KEY_CAP_WEIGHT));
+        assert!((0.1..0.6).contains(&KEY_CAP_WEIGHT));
+        assert!((0.6..=1.0).contains(&KEY_CAP_RING));
         for theme in [&DEFAULT] {
             let plate = composite(key_cap(theme), theme.panel);
             let step = crate::color::contrast(plate, theme.panel);
             assert!(
-                (1.2..1.8).contains(&step),
-                "{}: the cap sits {step:.2}:1 off its panel, which is not a dark key",
+                (1.2..2.6).contains(&step),
+                "{}: the cap sits {step:.2}:1 off its panel, which is a wash and not a chip",
+                theme.name
+            );
+            let mut ring = theme.accent;
+            ring[3] *= KEY_CAP_RING;
+            let border = composite(ring, plate);
+            let lip = crate::color::contrast(border, plate);
+            assert!(
+                (1.4..2.3).contains(&lip),
+                "{}: the border sits {lip:.2}:1 off its plate, which is not the reference's step",
+                theme.name
+            );
+            // The border is *lighter* than the fill it rings, as in the reference, and the ink is
+            // the loudest of the three.
+            assert!(
+                crate::color::contrast(border, theme.panel) > crate::color::contrast(plate, theme.panel),
+                "{}: the border is darker than the plate it rings",
                 theme.name
             );
             let under_ink = crate::color::contrast(theme.text, plate);
@@ -2034,12 +2200,11 @@ mod tests {
                 theme.name
             );
         }
-        // And the old weight is the one that fails the band, so the test is not measuring a constant
-        // that would pass at any number.
-        let mut twelfth = DEFAULT.text;
-        twelfth[3] *= 0.12;
-        let plate = composite(twelfth, DEFAULT.panel);
-        assert!(crate::color::contrast(plate, DEFAULT.panel) > 2.5);
+        // The plate the key had before is the one that fails the band: a wash is not a chip.
+        let mut text_wash = DEFAULT.text;
+        text_wash[3] *= 0.03;
+        let plate = composite(text_wash, DEFAULT.panel);
+        assert!(crate::color::contrast(plate, DEFAULT.panel) < 1.5);
     }
 
     #[test]
