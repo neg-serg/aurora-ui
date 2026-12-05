@@ -51,7 +51,7 @@ pub enum Kind {
     /// A spectrogram: an 8-bit image of levels over time, painted through a four-stop ramp
     /// supplied by the host.
     Waterfall,
-    /// A full-screen procedural background: tunnel, plasma, water.
+    /// A full-screen procedural background: tunnel or plasma.
     Effect,
     /// One row-sized album cover, sampled from a layer of the cover array.
     Cover,
@@ -341,10 +341,10 @@ impl DrawList {
     }
 
     /// A procedural background quad. `mode` selects the renderer's effect (0 flat, 1 tunnel, 2
-    /// plasma, 3 a seven-segment readout, 4 the vote mark, 5 water), `scale` is the effect's own
-    /// frequency knob (cell size, tunnel scale) and `intensity` blends it in (0 = the flat ground
-    /// colour, 1 = full strength). The host chooses the effect; the frame has no wallpaper of its
-    /// own.
+    /// plasma, 3 a seven-segment readout, 4 the vote mark, 6-12 the family marks), `scale` is the
+    /// effect's own frequency knob (cell size, tunnel scale) and `intensity` blends it in (0 = the
+    /// flat ground colour, 1 = full strength). The host chooses the effect; the frame has no
+    /// wallpaper of its own.
     ///
     /// `radius` is the plate's corner radius in logical pixels; the shader masks itself with it,
     /// so a field painted under a rounded panel has the panel's silhouette instead of a rectangle.

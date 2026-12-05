@@ -431,7 +431,7 @@ pub struct Theme {
     /// Alpha wash used under the album art backdrop.
     pub backdrop: Rgba,
     /// The ambient field this palette paints under its panes: a pass from [`crate::shader`]
-    /// (`water`, `plasma`, …), or `None` for a flat ground.
+    /// (`plasma`, `tunnel`, …), or `None` for a flat ground.
     ///
     /// It lives in the palette rather than in a host's skin chooser for one reason: the frame's
     /// composition is handed a `Theme` and nothing else, and a picture-derived theme is a `Theme`
@@ -439,13 +439,16 @@ pub struct Theme {
     /// not a colour still travels with the colours it was authored beside.
     ///
     /// What makes a field visible is the surface above it: a palette with an opaque pane paints it
-    /// away, so a skin that names one also gives its panes an alpha (the water skins do).
+    /// away, so a skin that names one also gives its panes an alpha.
     ///
     /// The field is painted from two of the palette's own tokens — `bg_top` under it and
-    /// `accent2` in it — so a skin decides the water's hue with its **second** accent. The accent
+    /// `accent2` in it — so a skin decides the field's hue with its **second** accent. The accent
     /// proper is the frame's own mark (the cursor's rail, a link, a tab's identity), and a skin
-    /// whose mark is warm still wants cold water: the tide's coral sun is `accent`, the sea under
-    /// it is `accent2`.
+    /// whose mark is warm may still want a cold field: `accent2` is what it is painted in.
+    ///
+    /// No shipped skin names one today — the four water palettes are flat since the `water` mode
+    /// left the table — but the token stays: a document's `shader=` and a palette's field are the
+    /// same pass, and the frame's composition reads it generically.
     pub field: Option<Shader>,
 }
 
@@ -825,8 +828,8 @@ impl Theme {
             mood_work: mix_token(self.mood_work, other.mood_work),
             backdrop: mix_token(self.backdrop, other.backdrop),
             // The field is not a colour and does not mix: it snaps like the name and the weight,
-            // because half a water surface is not a quieter water surface — it is a different
-            // field, and a frame caught between two of them would show neither.
+            // because half a field is not a quieter field — it is a different one, and a frame
+            // caught between two of them would show neither.
             field: if past_half { other.field } else { self.field },
         }
     }

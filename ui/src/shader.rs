@@ -20,10 +20,40 @@
 //! A *mode* is cheaper than a new shader: a node that wants a different field usually wants a
 //! different number, not a different program.
 
+/// The numbers a pass is drawn with (`v_params.x`), written down once.
+///
+/// They are wire values, the same contract [`scene::Kind::wire`] is: a mode that leaves the table
+/// leaves its number retired, and a new mode takes a fresh one, so nothing is ever renumbered — a
+/// document or a plugin that spells a number keeps meaning what it meant.
+///
+/// The shaders cannot import this file, so `shaders/bg.frag` (and the browser copy generated from
+/// it) and `raster/src/effect.wgsl` (the phone) repeat the numbers as `MODE_*` constants, and
+/// `tests/shader_modes.rs` in the host is what keeps the three lists one list.
+pub mod modes {
+    /// The ground colour and nothing else.
+    pub const FLAT: u8 = 0;
+    /// The log-polar tunnel.
+    pub const TUNNEL: u8 = 1;
+    /// The warped, folded plasma.
+    pub const PLASMA: u8 = 2;
+    /// The seven-segment readout; it draws the node's number, not a field.
+    pub const VFD: u8 = 3;
+    /// The vote's mark, composed by the runtime rather than named by a document.
+    pub const HEART: u8 = 4;
+    // 5 was `water`, the pass the four sea palettes painted. It retired with the pass and the
+    // number stays out of circulation: `tests/shader_modes.rs` refuses to see it in the table.
+    /// The first family mark: `canvas::Mark::mode()` is this plus the mark's index.
+    pub const MARK_BASE: u8 = 6;
+    /// The last family mark, one per `canvas::Mark`.
+    pub const MARK_LAST: u8 = MARK_BASE + canvas::MARK_COUNT - 1;
+    /// One past the last number in use: the first number a new mode may take.
+    pub const NEXT_FREE: u8 = MARK_LAST + 1;
+}
+
 /// One pass a document can ask for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shader {
-    /// The mode the fragment stage branches on (`v_params.x`).
+    /// The mode the fragment stage branches on (`v_params.x`): a [`modes`] constant.
     pub mode: u8,
     // A mode that draws *data* reads the node's own number instead of `scale`: the markup says
     // `shader-arg="row.index"` and the renderer puts it in the same slot, because a pass has one
@@ -37,7 +67,7 @@ pub struct Shader {
 impl Shader {
     /// The table's default: the plasma field at its own tuning.
     pub const PLASMA: Shader = Shader {
-        mode: 2,
+        mode: modes::PLASMA,
         scale: 1.6,
         intensity: 1.0,
     };
@@ -45,7 +75,7 @@ impl Shader {
     /// `flat` — the ground colour. A stack's first pass is usually this, so a second field has a
     /// colour under it instead of whatever the node's surface happened to be.
     pub const NONE: Shader = Shader {
-        mode: 0,
+        mode: modes::FLAT,
         scale: 1.0,
         intensity: 1.0,
     };
@@ -67,25 +97,12 @@ pub const NAMES: &[(&str, Shader)] = &[
     (
         "tunnel",
         Shader {
-            mode: 1,
+            mode: modes::TUNNEL,
             scale: 1.0,
             intensity: 1.0,
         },
     ),
     ("plasma", Shader::PLASMA),
-    (
-        // The water: a surface with a swell, a chop and the caustic net the two throw — the one
-        // field in this table that is a *plane* with a slope rather than a volume of noise. Its
-        // scale is the sea's frequency knob, and its intensity is how much of the ground the water
-        // covers: the skins that wear it ask for less than 1, because a field painted under glass
-        // has to leave the ink on top of it the brightest thing in the frame.
-        "water",
-        Shader {
-            mode: 5,
-            scale: 1.2,
-            intensity: 0.6,
-        },
-    ),
     (
         // The readout: seven-segment digits, the display of a 1980s hi-fi, with no housing under
         // them — an indicator here is virtual, ink and bloom only, and its ink is the frame's
@@ -93,7 +110,7 @@ pub const NAMES: &[(&str, Shader)] = &[
         // node's own number (`shader-arg`) instead of a field, and zero draws nothing.
         "vfd",
         Shader {
-            mode: 3,
+            mode: modes::VFD,
             scale: 0.0,
             intensity: 1.0,
         },
@@ -189,11 +206,28 @@ mod tests {
         assert!(stack.push(Shader::NONE));
         assert!(stack.push(Shader::PLASMA));
         let modes: Vec<u8> = stack.iter().map(|shader| shader.mode).collect();
-        assert_eq!(modes, [0, 2]);
+        assert_eq!(modes, [modes::FLAT, modes::PLASMA]);
         for _ in 0..(Stack::CAP - 2) {
             assert!(stack.push(Shader::NONE));
         }
         assert!(!stack.push(Shader::NONE), "a fifth pass is refused");
         assert_eq!(stack.len(), Stack::CAP);
+    }
+
+    #[test]
+    fn the_wire_numbers_are_permanent_and_only_a_new_mode_takes_a_fresh_one() {
+        // The four fields a document may name, in the order the settings row steps them. A retired
+        // mode keeps its number out of circulation — `water` was 5 — and no field may stray into
+        // the family-mark block: the shaders repeat these numbers and `tests/shader_modes.rs` in
+        // the host is what proves the three lists agree.
+        let numbers: Vec<u8> = NAMES.iter().map(|(_, shader)| shader.mode).collect();
+        assert_eq!(numbers, [modes::FLAT, modes::TUNNEL, modes::PLASMA, modes::VFD]);
+        assert!(numbers.iter().all(|mode| *mode < modes::MARK_BASE));
+        assert!(!numbers.contains(&5), "the retired water number is reused");
+        assert_eq!(modes::NEXT_FREE, modes::MARK_LAST + 1);
+        assert_eq!(modes::MARK_LAST, modes::MARK_BASE + canvas::MARK_COUNT - 1);
+        // The mark block is `canvas`'s to number: the first and last marks land on its ends.
+        assert_eq!(canvas::Mark::Bright.mode(), f32::from(modes::MARK_BASE));
+        assert_eq!(canvas::Mark::Music.mode(), f32::from(modes::MARK_LAST));
     }
 }

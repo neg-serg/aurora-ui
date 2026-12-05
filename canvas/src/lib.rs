@@ -77,6 +77,15 @@ impl Heart {
 
 /// The family marks of the moods screen, in the design's *second* face.
 ///
+/// How many family marks there are: [`Mark::index`] runs `0..MARK_COUNT`, and the effect stage's
+/// block has exactly that many numbers.
+pub const MARK_COUNT: u8 = 7;
+
+/// The first family mark's mode in the effect stage (`bg.frag`). Kept beside the enum because this
+/// crate has no dependencies and cannot read `ui::shader::modes`; the host's `tests/shader_modes`
+/// proves the two agree. A mark's mode is this plus its [`Mark::index`].
+pub const MARK_MODE_BASE: f32 = 6.0;
+
 /// Seven shapes the effect stage draws as line art — the design's own words for them: sunrise over
 /// the sea, campfire on stones, night, forest pond, climbing ivy, stone arch, astral harp. A plugin
 /// does not draw a curve: it names the mark, and the frame owns the strokes, the antialiasing and
@@ -101,10 +110,11 @@ pub enum Mark {
 }
 
 impl Mark {
-    /// The mode the effect stage branches on: `6 + index` in `bg.frag`. One number per mark, and the
-    /// index is the enum's order, so the two lists cannot drift without a test failing.
+    /// The mode the effect stage branches on: [`MARK_MODE_BASE`] plus the index. One number per
+    /// mark, and the index is the enum's order, so the two lists cannot drift without a test
+    /// failing.
     pub fn mode(self) -> f32 {
-        6.0 + self.index() as f32
+        MARK_MODE_BASE + self.index() as f32
     }
 
     /// Where the mark sits in the family order — also its mode's offset.
@@ -349,4 +359,32 @@ pub enum Layer {
     /// the keys while it is up; the runtime keeps the way in (`ctrl+t` for the clock) and the way out
     /// (`esc` reaches the plugin first).
     Overlay,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_family_is_one_contiguous_block_and_every_mark_has_its_own_number() {
+        let marks = [
+            Mark::Bright,
+            Mark::Energy,
+            Mark::Calm,
+            Mark::Dark,
+            Mark::Love,
+            Mark::Work,
+            Mark::Music,
+        ];
+        assert_eq!(marks.len(), usize::from(MARK_COUNT));
+        let mut names = Vec::new();
+        for (index, mark) in marks.iter().enumerate() {
+            assert_eq!(usize::from(mark.index()), index, "{mark:?}");
+            assert_eq!(mark.mode(), MARK_MODE_BASE + index as f32, "{mark:?}");
+            names.push(mark.name());
+        }
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), usize::from(MARK_COUNT), "a mark repeats a name");
+    }
 }
