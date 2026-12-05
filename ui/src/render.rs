@@ -88,13 +88,14 @@ fn ink(th: &Theme, token: Option<&'static str>) -> Rgba {
 /// A key is a **chip**, not a pane: the owner's reference is the hint box in his SurfingKeys
 /// stylesheet — `background: #003b88`, `color: #e8f1ff`, `border: 1px solid #4779b3`, radius 4 —
 /// and the palette answers it in its own hue. `#003b88` is a dark, saturated blue; the accent at
-/// this weight composites to `#1c415e` on `neg`'s panel, the same darkness with the theme's
+/// this weight composites to `#1a3a54` on `neg`'s panel, the same darkness with the theme's
 /// accent in it, so the chip follows a skin and a sleeve-derived palette instead of carrying a
-/// blue of its own. The owner asked for the box a second time as "чуть контрастнее", and the
-/// weight came down from 0.35: a darker fill is what separates the bright label from the plate
-/// (7.0:1 → 8.3:1) and the border from the fill (1.9 → 2.4:1). The weight is pinned by
+/// blue of its own. The owner asked for the box twice more as "чуть контрастнее" and then
+/// "подкрути чуть", and the weight came down from 0.35 to 0.25 and then 0.20: a darker fill is
+/// what separates the bright label from the plate (7.0:1 → 9.2:1) and the border from the fill
+/// (1.9 → 2.6:1). The weight is pinned by
 /// `tests::a_key_chip_is_the_hint_box_in_the_palettes_accent`.
-pub const KEY_CAP_WEIGHT: f32 = 0.25;
+pub const KEY_CAP_WEIGHT: f32 = 0.20;
 
 /// The plate under a chord: the accent at [`KEY_CAP_WEIGHT`] — the cap is a weight on the theme's
 /// mark, not a colour of its own.
@@ -108,7 +109,7 @@ fn key_cap(th: &Theme) -> Rgba {
 ///
 /// The border is the second of the reference's three colours (`#4779b3` under `#003b88`): one step
 /// and a half lighter than the fill, and the thing that makes the label read as a **key** rather
-/// than a washed strip. The accent draws it whole — `#367cb0` over the plate on `neg`, 2.37:1 off
+/// than a washed strip. The accent draws it whole — `#367cb0` over the plate on `neg`, 2.61:1 off
 /// the fill, which is the reference's own rim (its `#003b88` under `#4779b3` is 1.9:1) and the
 /// loudest edge the palette has — while the chord itself stays the bright ink
 /// ([`crate::theme::Theme::text`]), the way `#e8f1ff` stands on `#003b88`.
@@ -2155,9 +2156,9 @@ mod tests {
     ///
     /// The cap is drawn with the vertex colours the scene **linearises**, and the hardware blends
     /// them in linear light, so the numbers here are composites and not the sRGB mixes a flat
-    /// renderer would give. Measured on `neg`'s panel: the plate is `#1c415e`, the border
-    /// `#367cb0` — 2.37:1 off the plate, a step past the reference's own (`#003b88`/`#4779b3`
-    /// is 1.9:1) — and `text` clears 8:1 on the plate, so the chord is the brightest thing on the
+    /// renderer would give. Measured on `neg`'s panel: the plate is `#1a3a54`, the border
+    /// `#367cb0` — 2.61:1 off the plate, a step past the reference's own (`#003b88`/`#4779b3`
+    /// is 1.9:1) — and `text` clears 9:1 on the plate, so the chord is the brightest thing on the
     /// key. The weights themselves are pinned here so a later tweak has to argue with the numbers.
     #[test]
     fn a_key_chip_is_the_hint_box_in_the_palettes_accent() {
