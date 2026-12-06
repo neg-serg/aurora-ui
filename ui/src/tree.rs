@@ -492,6 +492,12 @@ pub struct State {
     pub hovered: bool,
     /// Whether the keyboard can focus this node.
     pub focusable: bool,
+    /// Whether this run is a **link**: the words a press acts on.
+    ///
+    /// Unlike [`State::hovered`] this is the document's own claim about the text, not the pointer's
+    /// answer, so a run can be a door without being the door under the hand: the renderer lights a
+    /// linked run when [`State::hovered`] is set on it, and lights nothing for a run that is not.
+    pub link: bool,
 }
 
 /// A grid: the container's column template.
@@ -1075,6 +1081,7 @@ impl Tree {
                 ("selected", node.state.selected),
                 ("hovered", node.state.hovered),
                 ("focusable", node.state.focusable),
+                ("link", node.state.link),
             ] {
                 if on {
                     j.bool(name, true);

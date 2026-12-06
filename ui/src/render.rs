@@ -191,6 +191,97 @@ fn paint_key_cap(list: &mut DrawList, th: &Theme, x: f32, y: f32, w: f32, h: f32
     key_ring(list, x, y, w, h, radius, ring);
 }
 
+/// The marks a **link** wears under the hand, painted before its glyphs.
+///
+/// The frame calls this only for the node the pointer is on: a link at rest keeps the still frame it
+/// had — the accent glyph, the muted value — and the reader's reward for arriving is this, not a
+/// permanent button on every door. Three marks, each with one job:
+///
+/// * **the haze** — a wash sized to the *words*, never to the column, feathered in three steps so it
+///   has no edge to read as a cap. A hard plate would turn a card of links into a row of keycaps.
+/// * **the halo** — the accent breathing around every letter. A dark ground gains the glow; a light
+///   one gains a shadow instead, because a lit halo on a lit ground is a blur, not a highlight.
+/// * **the rule** — the line under the words: "this is a door" is what the haze says, "this one,
+///   now" is what the rule says.
+fn paint_link(
+    list: &mut DrawList,
+    fonts: &mut Fonts,
+    th: &Theme,
+    run: &str,
+    x: f32,
+    cap_top: f32,
+    cap_h: f32,
+    baseline_y: f32,
+    width: f32,
+    size: f32,
+    face: Face,
+    bold: bool,
+    alpha: Option<f32>,
+) {
+    let weight = alpha.unwrap_or(1.0);
+    // A light ground takes the mark the other way round: the haze is the ground's own shadow and
+    // the halo is dropped under the letters, because a lit halo on a lit ground is a blur.
+    let light = crate::color::luminance(th.bg_top) >= 0.5;
+    let soft = th.accent_soft[3];
+    // Three steps of the same wash, each a little tighter and a little louder. Their edges are what
+    // a single plate cannot lose: the outermost step is wide enough to fade before the eye finds
+    // the rectangle, and the innermost is small enough to still be "behind this word".
+    // A dark ground gets the accent's haze; a light one gets a shadow of its own, because the
+    // request is that the word be *lit* on black and *shaded* on white — a tint copied from the
+    // dark case would be a pink plate on a pale ground, which reads as a second accent.
+    let gain = if light { 1.0 } else { 0.60 };
+    let steps: [(f32, f32); 3] = [
+        (5.0, soft * 0.75 * gain),
+        (3.0, soft * 1.10 * gain),
+        (1.5, soft * 1.45 * gain),
+    ];
+    for (pad, alpha) in steps {
+        let mut wash = if light { [0.0, 0.0, 0.0, 1.0] } else { th.accent };
+        wash[3] = alpha * weight;
+        // The run's air is the cap's: the box hugs the glyph band, and its corners are as round as
+        // the wash is wide — a corner tighter than the step would still be a rectangle.
+        let rise = pad * 0.34;
+        list.rounded(
+            x - pad,
+            cap_top - rise,
+            width + pad * 2.0,
+            cap_h + rise * 2.0,
+            GEOM.radius_sm + pad * 0.5,
+            wash,
+            wash,
+        );
+    }
+    if light {
+        let shadow = [0.0, 0.0, 0.0, 0.16 * weight];
+        for &(dx, dy) in &[(0.0, 1.6), (0.0, 2.6), (1.4, 1.6), (-1.4, 1.6)] {
+            fonts.layout_line_weighted(list, run, x + dx, baseline_y + dy, size, face, shadow, bold);
+        }
+    } else {
+        let mut glow = th.accent;
+        glow[3] = 0.17 * weight;
+        for &(dx, dy) in &[
+            (-1.6, 0.0),
+            (1.6, 0.0),
+            (0.0, -1.6),
+            (0.0, 1.6),
+            (-1.3, -1.3),
+            (1.3, -1.3),
+            (-1.3, 1.3),
+            (1.3, 1.3),
+        ] {
+            fonts.layout_line_weighted(list, run, x + dx, baseline_y + dy, size, face, glow, bold);
+        }
+    }
+    // The rule is the accent's on either ground: it is the second half of the mark ("this one,
+    // now"), and a shadow cannot carry it.
+    // `layout_line` takes the em box's top, not the baseline, so the rule is placed off the cap band
+    // (`cap_top + cap_h` is the baseline under the letters) — a rule hung on the raw `y` argument
+    // lands over the glyphs' heads, which is a strikethrough nobody asked for.
+    let mut rule = th.accent;
+    rule[3] *= weight;
+    list.rect(x - 1.0, cap_top + cap_h + 2.0, width + 2.0, 1.5, rule);
+}
+
 /// Paint one setting's sample inside `rect` (see [`crate::tree::Preview`]).
 ///
 /// The samples live in one function because they share two rules: a monochrome one draws the
@@ -1610,6 +1701,27 @@ fn draw_node(
                 );
                 pen += fonts.measure_weighted(segment, size, face, bold);
             }
+        }
+        // The hand is what lights a link: at rest it keeps the still frame (the accent glyph and
+        // the value's own ink), and arriving on it draws the haze, the halo and the rule. `runs`
+        // is `None` for a link by construction — the pieces belong to the hint line and the padded
+        // number, and neither is a word a press acts on.
+        if node.state.link && node.state.hovered && node.props.angle == 0.0 && runs.is_none() && width > 0.0 {
+            paint_link(
+                list,
+                fonts,
+                th,
+                &fitted,
+                x,
+                baseline_y + line_y - cap_h,
+                cap_h,
+                baseline_y,
+                width,
+                size,
+                face,
+                bold,
+                node.style.alpha,
+            );
         }
         // `alpha` on a text run is a weight on its ink — the same rule marks follow. A plugin's
         // caption is "a token at low alpha", and the weight has to survive the trip through the

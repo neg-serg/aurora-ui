@@ -949,7 +949,7 @@ fn build_at(
     // Flags: one attribute per field, and a match instead of a table of raw pointers. The table
     // was this crate's only `unsafe` (the state is five booleans; the pointer bought nothing but
     // an exception to the no-platform/no-`unsafe` rule the crate is otherwise held to).
-    for attr in ["hover", "playing", "selected", "hidden", "focusable"] {
+    for attr in ["hover", "playing", "selected", "hidden", "focusable", "link"] {
         let Some(value) = element.attr(attr) else {
             continue;
         };
@@ -969,6 +969,9 @@ fn build_at(
             "playing" => node.state.playing = on,
             "selected" => node.state.selected = on,
             "hidden" => node.state.hidden = on,
+            // `link` is the document's claim about the words, not the pointer's: the card's values
+            // are links and its album is not, and only the run that says so wears the affordance.
+            "link" => node.state.link = on,
             _ => node.state.focusable = on,
         }
     }
