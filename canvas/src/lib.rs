@@ -195,6 +195,15 @@ pub enum Op {
         /// keeps writing its vocabulary in the interface's source language; the host owns the
         /// translation catalog.
         data: bool,
+        /// The line is a **link and the hand is on it**: the host paints the toolkit's link marks
+        /// under it — the haze, the halo and the accent rule — from the geometry it measured, so a
+        /// plugin that paints its own words does not have to re-derive the cap band and the
+        /// baseline the renderer will use.
+        ///
+        /// `false` is a word at rest: a link at rest keeps the accent ink and the still frame (the
+        /// marks are the reader's reward for arriving, not a permanent button on every door), and a
+        /// caption that is not a link at all keeps them too.
+        link: bool,
     },
     /// A spectrogram: `width` × `height` 8-bit levels, one byte per cell, laid out row-major from
     /// the top, first cell of a row at the left.

@@ -203,6 +203,10 @@ fn paint_key_cap(list: &mut DrawList, th: &Theme, x: f32, y: f32, w: f32, h: f32
 ///   one gains a shadow instead, because a lit halo on a lit ground is a blur, not a highlight.
 /// * **the rule** — the line under the words: "this is a door" is what the haze says, "this one,
 ///   now" is what the rule says.
+///
+/// `glow` is the frame's own setting on the two marks that are **light** — the haze and the halo —
+/// and not on the rule: `0` is the owner's "no glow", which still underlines the word, because the
+/// underline is what says *this one, now* and it is ink rather than light.
 fn paint_link(
     list: &mut DrawList,
     fonts: &mut Fonts,
@@ -217,8 +221,13 @@ fn paint_link(
     face: Face,
     bold: bool,
     alpha: Option<f32>,
+    glow: f32,
 ) {
     let weight = alpha.unwrap_or(1.0);
+    // The frame's glow setting as a weight on the light: the haze and the halo both take it, and
+    // the line's own `alpha` multiplies with it, so a mark inside a folded-away caption still folds
+    // away. `0` paints no light at all and the rule below is untouched.
+    let glow_w = weight * glow.max(0.0);
     // A light ground takes the mark the other way round: the haze is the ground's own shadow and
     // the halo is dropped under the letters, because a lit halo on a lit ground is a blur.
     let light = crate::color::luminance(th.bg_top) >= 0.5;
@@ -237,7 +246,7 @@ fn paint_link(
     ];
     for (pad, alpha) in steps {
         let mut wash = if light { [0.0, 0.0, 0.0, 1.0] } else { th.accent };
-        wash[3] = alpha * weight;
+        wash[3] = alpha * glow_w;
         // The run's air is the cap's: the box hugs the glyph band, and its corners are as round as
         // the wash is wide — a corner tighter than the step would still be a rectangle.
         let rise = pad * 0.34;
@@ -252,13 +261,13 @@ fn paint_link(
         );
     }
     if light {
-        let shadow = [0.0, 0.0, 0.0, 0.16 * weight];
+        let shadow = [0.0, 0.0, 0.0, 0.16 * glow_w];
         for &(dx, dy) in &[(0.0, 1.6), (0.0, 2.6), (1.4, 1.6), (-1.4, 1.6)] {
             fonts.layout_line_weighted(list, run, x + dx, baseline_y + dy, size, face, shadow, bold);
         }
     } else {
         let mut glow = th.accent;
-        glow[3] = 0.17 * weight;
+        glow[3] = 0.17 * glow_w;
         for &(dx, dy) in &[
             (-1.6, 0.0),
             (1.6, 0.0),
@@ -1705,8 +1714,15 @@ fn draw_node(
         // The hand is what lights a link: at rest it keeps the still frame (the accent glyph and
         // the value's own ink), and arriving on it draws the haze, the halo and the rule. `runs`
         // is `None` for a link by construction — the pieces belong to the hint line and the padded
-        // number, and neither is a word a press acts on.
-        if node.state.link && node.state.hovered && node.props.angle == 0.0 && runs.is_none() && width > 0.0 {
+        // number, and neither is a word a press acts on. `lit` is the same mark from a host that
+        // already knows the hand is on the word without a pointer over the node (a plugin's link
+        // box, `State::lit`), and it is how the bar's links wear one set of marks and not two.
+        // `look.link_glow` weighs the light; the rule is ink and stays at any weight.
+        if (node.state.lit || (node.state.link && node.state.hovered))
+            && node.props.angle == 0.0
+            && runs.is_none()
+            && width > 0.0
+        {
             paint_link(
                 list,
                 fonts,
@@ -1721,6 +1737,7 @@ fn draw_node(
                 face,
                 bold,
                 node.style.alpha,
+                look.link_glow,
             );
         }
         // `alpha` on a text run is a weight on its ink — the same rule marks follow. A plugin's
@@ -2050,6 +2067,16 @@ pub struct Look<'a> {
     /// tab's icon, a phone, a player whose `cava` is gone — and the mark falls back to the equaliser
     /// glyph; `Some` of zeros is a measured silence, which still draws a level.
     pub meter: Option<[f32; 3]>,
+    /// How loud a linked run's marks are — the haze and the halo, as a weight: `1` is the palette's
+    /// own glow and `0` is "no glow", which still underlines the word (the rule is ink, and the
+    /// frame's setting is about light). The three answers the settings screen offers — quiet,
+    /// normal, bright — are three numbers, so the frame hands over the weight rather than a flag:
+    /// a boolean here would have to grow a second field the moment one arrived.
+    ///
+    /// It travels with the look and not with the node because it is the owner's taste about the
+    /// whole frame, and a document cannot know it: a link in a card and a link in the bar are one
+    /// mark, measured once.
+    pub link_glow: f32,
 }
 
 impl<'a> Look<'a> {
@@ -2062,6 +2089,7 @@ impl<'a> Look<'a> {
             picture: None,
             picture_fill: false,
             meter: None,
+            link_glow: 1.0,
         }
     }
 }
@@ -2379,6 +2407,67 @@ mod tests {
         assert!(
             list.vertices.iter().any(|v| v.color == dim),
             "the facts lost the line's ink"
+        );
+    }
+
+    /// The glow is the **light** of the marks: its weight scales the haze and the halo, and the rule
+    /// under the words is ink — it stays lit at zero, because "no glow" is not "no link". A host
+    /// that paints a plugin's words says `lit` (there is no pointer on the node to say `hovered`),
+    /// and that is the other half of this test: the marks appear for `lit` alone.
+    #[test]
+    fn the_glow_weighs_the_light_and_keeps_the_rule() {
+        fn marks(glow: f32) -> Vec<[f32; 4]> {
+            let mut fonts = Fonts::new();
+            if !fonts.has_fonts() {
+                return Vec::new();
+            }
+            let mut tree = Tree::new(Node::new(NodePath::root(), Kind::Pane));
+            tree.root.rect = crate::tree::Rect::new(0.0, 0.0, 400.0, 40.0);
+            let mut label = Node::new(NodePath::new("bar.artist"), Kind::Label);
+            label.props.text = "Terraformer".to_string();
+            label.props.size = Some(TYPE.body);
+            label.props.face = Some("ui-regular");
+            label.props.align = crate::tree::Align::Start;
+            label.props.fit = Fit::Middle;
+            label.style.ink = Some("text_dim");
+            // The host's answer, not the hit test's: no `hovered` anywhere in this test.
+            label.state.link = true;
+            label.state.lit = true;
+            label.rect = crate::tree::Rect::new(12.0, 8.0, 120.0, 24.0);
+            label.rect_exact = label.rect;
+            tree.root.children.push(label);
+            let mut list = DrawList::new();
+            list.set_scale(1.0);
+            let look = Look {
+                link_glow: glow,
+                ..Look::flat(0.0)
+            };
+            render(&tree, &mut fonts, &mut list, &DEFAULT, &look);
+            list.vertices.iter().map(|v| v.color).collect()
+        }
+        let lit = marks(1.0);
+        if lit.is_empty() {
+            return;
+        }
+        let dark = marks(0.0);
+        let accent = crate::scene::linear(DEFAULT.accent);
+        // The rule is the accent whole at either weight: it is the underline, not the light. One
+        // quad is six vertices, and a glow at zero leaves the accent in that quad alone.
+        assert_eq!(
+            dark.iter().filter(|colour| **colour == accent).count(),
+            6,
+            "the underline has to survive a glow that is off"
+        );
+        // And every mark the glow owns is clear at zero — if a vertex the glow painted were still
+        // loud, the weight never reached the haze or the halo.
+        let clear = |colour: &[f32; 4]| colour[3] <= 0.001;
+        assert!(
+            dark.iter().any(|colour| clear(colour)),
+            "a glow of zero painted nothing clear: it was never applied"
+        );
+        assert!(
+            !lit.iter().any(|colour| clear(colour)),
+            "a glow of one left a mark clear"
         );
     }
 

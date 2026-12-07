@@ -496,8 +496,20 @@ pub struct State {
     ///
     /// Unlike [`State::hovered`] this is the document's own claim about the text, not the pointer's
     /// answer, so a run can be a door without being the door under the hand: the renderer lights a
-    /// linked run when [`State::hovered`] is set on it, and lights nothing for a run that is not.
+    /// linked run when [`State::hovered`] or [`State::lit`] is set on it, and lights nothing for a
+    /// run that is neither.
     pub link: bool,
+    /// The linked run is lit by its **host** rather than by the pointer: the same marks
+    /// [`State::hovered`] paints, decided by whoever built the tree.
+    ///
+    /// A document's word takes its marks from the hit test — the pointer is over the label, so
+    /// `hovered` is set on it. A **plugin** paints its words through `canvas::Op::Text`, and the
+    /// host is the one that knows which of them the hand is on (the bar's own link boxes), so it
+    /// sets `lit` and the marks are painted from the geometry the renderer measured — the cap band
+    /// and the baseline — instead of a second copy of that arithmetic inside the plugin. `lit` is
+    /// the marks and not "the pointer is here": the node's plate stays off, because a plugin's
+    /// word has no row under it to wash.
+    pub lit: bool,
 }
 
 /// A grid: the container's column template.
@@ -1082,6 +1094,7 @@ impl Tree {
                 ("hovered", node.state.hovered),
                 ("focusable", node.state.focusable),
                 ("link", node.state.link),
+                ("lit", node.state.lit),
             ] {
                 if on {
                     j.bool(name, true);
