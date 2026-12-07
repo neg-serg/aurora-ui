@@ -612,6 +612,22 @@ impl DrawList {
     /// two edges keeps them exactly that, and the glyph lands 1:1 on the surface instead of
     /// being resampled.
     pub fn glyph(&mut self, x: f32, y: f32, w: f32, h: f32, uv: [f32; 4], color: [f32; 4]) {
+        self.glyph_weighted(x, y, w, h, uv, color, 0.0);
+    }
+
+    /// The same glyph quad with its own coverage gamma: a bold run carries the value in the
+    /// vertex, while `0.0` means "the frame's gamma" for every ordinary glyph. One channel, no
+    /// second pass and no extra draw call.
+    pub fn glyph_weighted(
+        &mut self,
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        uv: [f32; 4],
+        color: [f32; 4],
+        gamma: f32,
+    ) {
         let (x, y, w, h) = self.dev_rect(x, y, w, h);
         let (x1, y1) = (x + w, y + h);
         let (u0, v0, u1, v1) = (uv[0], uv[1], uv[2], uv[3]);
@@ -621,7 +637,7 @@ impl DrawList {
             uv: [u, vv],
             color: c,
             color2: c,
-            params: [0.0; 4],
+            params: [gamma, 0.0, 0.0, 0.0],
         };
         self.push(
             Kind::Text,
@@ -644,6 +660,18 @@ impl DrawList {
     /// bitmap is sampled through the same quad and the rasteriser's bilinear filter does the rest.
     /// The order is `[top-left, top-right, bottom-right, bottom-left]` of the glyph's own `uv`.
     pub fn glyph_corners(&mut self, corners: [[f32; 2]; 4], uv: [f32; 4], color: [f32; 4]) {
+        self.glyph_corners_weighted(corners, uv, color, 0.0);
+    }
+
+    /// The turned glyph with its own coverage gamma; the vertex format is the same one the
+    /// horizontal path writes.
+    pub fn glyph_corners_weighted(
+        &mut self,
+        corners: [[f32; 2]; 4],
+        uv: [f32; 4],
+        color: [f32; 4],
+        gamma: f32,
+    ) {
         let (u0, v0, u1, v1) = (uv[0], uv[1], uv[2], uv[3]);
         let c = linear(color);
         let v = |px: f32, py: f32, u: f32, vv: f32| Vertex {
@@ -651,7 +679,7 @@ impl DrawList {
             uv: [u, vv],
             color: c,
             color2: c,
-            params: [0.0; 4],
+            params: [gamma, 0.0, 0.0, 0.0],
         };
         let [a, b, d, e] = corners;
         self.push(

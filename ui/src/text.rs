@@ -81,6 +81,12 @@ fn hinted() -> bool {
 /// (`Fonts::set_bold`) moves every run to `BOLD` together, which is what `vivid` asks for.
 const FRAME_WEIGHT: Weight = Weight::MEDIUM;
 
+/// The coverage gamma of a bold run. The frame's 2.2 is tuned for the Medium face; a Bold run
+/// carries more ink in the bitmap, so its antialiasing reaches the eye a step softer. The value
+/// rides in the glyph vertex and the text shader prefers it over the frame's uniform, which is
+/// what lets a second weight be tuned without moving a single box.
+const BOLD_GAMMA: f32 = 2.0;
+
 /// The weight a run is drawn in: the frame's one weight, moved to Bold by the skin, and the
 /// symbols left where they are.
 ///
@@ -1300,6 +1306,9 @@ impl Fonts {
         //    1:1 on the surface — no resampling anywhere in the path.
         let ppem = (size * self.scale).round().max(1.0);
         let inv = 1.0 / self.scale;
+        // A bold run carries its own coverage gamma; the ordinary run leaves the vertex at
+        // zero so the shader keeps the frame's uniform value.
+        let glyph_gamma = if bold { BOLD_GAMMA } else { 0.0 };
         // The baseline of the first run, for the painted-run record: a label is one line, and the
         // checks that ask "is this ink centred" need the line the glyphs stood on, not the box.
         let mut first_baseline = y;
@@ -1322,13 +1331,14 @@ impl Fonts {
                     let dx = (pen * self.scale).round() + placement.left as f32;
                     let dy = (baseline * self.scale).round() - placement.top as f32;
                     if angle == 0.0 {
-                        list.glyph(
+                        list.glyph_weighted(
                             dx * inv,
                             dy * inv,
                             placement.w as f32 * inv,
                             placement.h as f32 * inv,
                             uv,
                             color,
+                            glyph_gamma,
                         );
                     } else {
                         // The rect is already in device pixels; the pivot is the line's layout
@@ -1343,10 +1353,11 @@ impl Fonts {
                         };
                         let (x0, y0) = (dx, dy);
                         let (x1, y1) = (dx + placement.w as f32, dy + placement.h as f32);
-                        list.glyph_corners(
+                        list.glyph_corners_weighted(
                             [rotate(x0, y0), rotate(x1, y0), rotate(x1, y1), rotate(x0, y1)],
                             uv,
                             color,
+                            glyph_gamma,
                         );
                     }
                 }
@@ -1760,5 +1771,35 @@ mod tests {
             elapsed < std::time::Duration::from_secs(2),
             "the system font database took {elapsed:?}"
         );
+    }
+
+    /// The bold run's coverage gamma rides in the glyph vertex; an ordinary run leaves it zero so
+    /// the shader keeps the frame's uniform. One channel, one draw call, no moved box.
+    #[test]
+    fn a_bold_run_carries_its_own_gamma() {
+        let mut fonts = Fonts::new();
+        if !fonts.has_fonts() {
+            return;
+        }
+        let mut list = DrawList::new();
+        list.set_scale(1.0);
+        fonts.layout_line_weighted(
+            &mut list,
+            "A",
+            0.0,
+            20.0,
+            19.0,
+            Face::UiRegular,
+            [1.0; 4],
+            true,
+        );
+        assert!(list
+            .vertices
+            .iter()
+            .any(|vertex| (vertex.params[0] - BOLD_GAMMA).abs() < 1e-6));
+        let mut plain = DrawList::new();
+        plain.set_scale(1.0);
+        fonts.layout_line(&mut plain, "A", 0.0, 20.0, 19.0, Face::UiRegular, [1.0; 4]);
+        assert!(plain.vertices.iter().all(|vertex| vertex.params[0] == 0.0));
     }
 }
