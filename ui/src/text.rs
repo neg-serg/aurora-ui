@@ -1783,16 +1783,7 @@ mod tests {
         }
         let mut list = DrawList::new();
         list.set_scale(1.0);
-        fonts.layout_line_weighted(
-            &mut list,
-            "A",
-            0.0,
-            20.0,
-            19.0,
-            Face::UiRegular,
-            [1.0; 4],
-            true,
-        );
+        fonts.layout_line_weighted(&mut list, "A", 0.0, 20.0, 19.0, Face::UiRegular, [1.0; 4], true);
         assert!(list
             .vertices
             .iter()
