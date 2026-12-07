@@ -671,23 +671,29 @@ fn build_at(
         // The plate's drop shadow, `y` offset only: a dialog floats, and the blur and the weight
         // belong to the frame rather than to every document that draws a panel.
         let offset = &resolve(offset, bind, scope).unwrap_or_else(|| offset.to_string());
-        // `shadow="offset"` or `shadow="offset blur"`: two numbers, both in logical pixels.
+        // `shadow="name"` reads one row of `theme::elevation`; numeric forms stay for a document
+        // outside the tree, and the named step is the one the frame's own surfaces use.
         let mut parts = offset.split_whitespace();
         let first = parts.next().unwrap_or("0");
-        let second = parts.next();
-        node.style.shadow = Some(first.parse().map_err(|_| BuildProblem {
-            message: format!("`shadow=\"{offset}\"` is not a number"),
-            pos: element.attr_pos("shadow").unwrap_or(element.pos),
-        })?);
-        if let Some(blur) = second {
-            node.style.shadow_blur = Some(blur.parse().map_err(|_| BuildProblem {
-                message: format!("`shadow=\"{offset}\"`: the blur is not a number"),
+        if let Some(level) = crate::theme::elevation(first) {
+            node.style.shadow = Some(level[0]);
+            node.style.shadow_blur = Some(level[1]);
+            node.style.shadow_spread = Some((level[2], level[3]));
+        } else {
+            node.style.shadow = Some(first.parse().map_err(|_| BuildProblem {
+                message: format!("`shadow=\"{offset}\"` is not a number or an elevation name"),
                 pos: element.attr_pos("shadow").unwrap_or(element.pos),
             })?);
+            if let Some(blur) = parts.next() {
+                node.style.shadow_blur = Some(blur.parse().map_err(|_| BuildProblem {
+                    message: format!("`shadow=\"{offset}\"`: the blur is not a number"),
+                    pos: element.attr_pos("shadow").unwrap_or(element.pos),
+                })?);
+            }
+            let up = parts.next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+            let down = parts.next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(up);
+            node.style.shadow_spread = Some((up, down));
         }
-        let up = parts.next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
-        let down = parts.next().and_then(|v| v.parse::<f32>().ok()).unwrap_or(up);
-        node.style.shadow_spread = Some((up, down));
     }
     if let Some(ink) = element.attr("ink") {
         node.style.ink = Some(resolve_token(ink, bind, scope, "ink").map_err(|mut p| {
@@ -1482,5 +1488,17 @@ mod tests {
         );
         let err = build(&document, &bind).expect_err("no list");
         assert!(err.message.contains("names no list"), "{err}");
+    }
+
+    /// A document names an elevation step, not four numbers: the table is the one place the
+    /// shadow's offset, blur and spread are written, and the document only says which height.
+    #[test]
+    fn a_shadow_can_name_an_elevation_step() {
+        let document = parse(r#"<pane id="root"><pane id="box" shadow="menu"/></pane>"#);
+        let tree = build(&document, &MapBind::new()).expect("a tree");
+        let box_ = tree.find("box").expect("the box");
+        assert_eq!(box_.style.shadow, Some(2.0));
+        assert_eq!(box_.style.shadow_blur, Some(16.0));
+        assert_eq!(box_.style.shadow_spread, Some((6.0, 8.0)));
     }
 }

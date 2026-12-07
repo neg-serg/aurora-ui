@@ -61,6 +61,40 @@ pub struct Elevation {
     pub shadow: f32,
 }
 
+/// The drop shadows a document may name, as `[y offset, blur, spread up, spread down]`.
+///
+/// One table instead of a number pair per document: a card, a menu, a toast and a readout are
+/// the same scale seen at different heights, and a new surface picks a step rather than inventing
+/// its own blur. The values preserve the steps the frame already shipped; the point is that the
+/// step has a name a document and the z-order audit can agree on.
+pub mod elevation {
+    pub const QUEUE: [f32; 4] = [0.0, 30.0, 0.0, 0.0];
+    pub const LIBRARY: [f32; 4] = [0.0, 26.0, 0.0, 0.0];
+    pub const READOUT: [f32; 4] = [6.0, 20.0, 0.0, 0.0];
+    pub const NOTE: [f32; 4] = [0.0, 18.0, 0.0, 0.0];
+    pub const CLOCK: [f32; 4] = [0.0, 16.0, 6.0, 6.0];
+    pub const MENU: [f32; 4] = [2.0, 16.0, 6.0, 8.0];
+    pub const COMPLETION: [f32; 4] = [0.0, 10.0, 4.0, 6.0];
+    pub const TOAST: [f32; 4] = [2.0, 10.0, 0.0, 0.0];
+    pub const STATUS: [f32; 4] = [2.0, 8.0, 0.0, 0.0];
+}
+
+/// A named elevation step, or `None` when the word is not one of the table's names.
+pub fn elevation(name: &str) -> Option<[f32; 4]> {
+    match name {
+        "queue" => Some(elevation::QUEUE),
+        "library" => Some(elevation::LIBRARY),
+        "readout" => Some(elevation::READOUT),
+        "note" => Some(elevation::NOTE),
+        "clock" => Some(elevation::CLOCK),
+        "menu" => Some(elevation::MENU),
+        "completion" => Some(elevation::COMPLETION),
+        "toast" => Some(elevation::TOAST),
+        "status" => Some(elevation::STATUS),
+        _ => None,
+    }
+}
+
 /// Which face to shape with. The UI keeps two families: the sans face for prose, the mono face
 /// for numerals, times and the transport/symbol glyphs.
 ///
