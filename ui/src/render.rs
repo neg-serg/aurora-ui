@@ -878,6 +878,10 @@ fn draw_node(
     look: &Look,
     plate: Option<crate::tree::Rect>,
     line: Option<Line>,
+    // Whether an ancestor (or this node) is selected. One rule, inherited down the walk: every
+    // label under a selected row, cell or chip is set in the loud weight, so a document does not
+    // have to repeat `weight="bold"` on each word a selection can reach.
+    selected: bool,
 ) -> usize {
     let rect = node.rect;
     // Glyphs and pictures are placed from the unsnapped box; plates and rails from the snapped one.
@@ -1590,10 +1594,11 @@ fn draw_node(
         // pixel narrower than the room the layout gave it, and half a pixel is enough to turn
         // "quiet-plasma" into "quiet-plasm…".
         let room = if exact.w > 0.0 { exact.w } else { rect.w };
-        // A line the document set one weight louder (`weight="bold"`): every question this block
-        // asks the shaper — the fit, the cap band, the measure, the glyphs — is asked in that
-        // weight, or the fitted string would be laid out in a face the fitting never measured.
-        let bold = node.props.bold;
+        // A line the document set one weight louder (`weight="bold"`), or every line inside a
+        // selected node: the selection's loudness is decided here, once, for every document. The
+        // fit, the cap band, the measure and the glyphs all read the same answer.
+        let bold = node.props.bold || selected;
+
         let fitted = match node.props.fit {
             Fit::None => node.props.text.clone(),
             Fit::End => end_fit(
@@ -2122,6 +2127,7 @@ pub fn render(tree: &Tree, fonts: &mut Fonts, list: &mut DrawList, th: &Theme, l
         look: &Look,
         plate: Option<crate::tree::Rect>,
         line: Option<Line>,
+        selected: bool,
         pass: &mut RenderPass,
     ) {
         if node.state.hidden {
@@ -2129,7 +2135,8 @@ pub fn render(tree: &Tree, fonts: &mut Fonts, list: &mut DrawList, th: &Theme, l
             // nothing, which is what a check can assert.
             return;
         }
-        let emitted = draw_node(node, fonts, list, th, look, plate, line);
+        let selected = selected || node.state.selected;
+        let emitted = draw_node(node, fonts, list, th, look, plate, line, selected);
         // A row hands its plate down to everything inside it: that is what makes a rail, a playing
         // marker or a plugin decoration hang off the wash instead of off the rhythm.
         let plate = if node.kind == Kind::Row {
@@ -2158,16 +2165,16 @@ pub fn render(tree: &Tree, fonts: &mut Fonts, list: &mut DrawList, th: &Theme, l
             let r = node.rect;
             list.set_clip(Some([r.x, r.y, r.w, r.h]));
             for child in &node.children {
-                visit(child, fonts, list, th, look, plate, line, pass);
+                visit(child, fonts, list, th, look, plate, line, selected, pass);
             }
             list.set_clip(previous);
             return;
         }
         for child in &node.children {
-            visit(child, fonts, list, th, look, plate, line, pass);
+            visit(child, fonts, list, th, look, plate, line, selected, pass);
         }
     }
-    visit(&tree.root, fonts, list, th, look, None, None, &mut pass);
+    visit(&tree.root, fonts, list, th, look, None, None, false, &mut pass);
     pass
 }
 
@@ -2603,5 +2610,52 @@ mod tests {
                 (" 2", Piece::Line),
             ]
         );
+    }
+
+    /// A selection is one rule, not a `weight="bold"` on every document: a selected row hands
+    /// its loudness down to the labels inside it. The glyph atlas is what proves it — Iosevka is
+    /// monospaced, so a width check would pass whatever weight was used.
+    #[test]
+    fn a_selected_rows_type_is_bold() {
+        fn text_uvs(selected: bool) -> Option<Vec<[f32; 2]>> {
+            let mut fonts = Fonts::new();
+            if !fonts.has_fonts() {
+                return None;
+            }
+            let mut tree = Tree::new(Node::new(NodePath::root(), Kind::Pane));
+            tree.root.rect = crate::tree::Rect::new(0.0, 0.0, 400.0, 52.0);
+            let mut row = Node::new(NodePath::new("row"), Kind::Row);
+            row.rect = crate::tree::Rect::new(0.0, 0.0, 400.0, 52.0);
+            row.state.selected = selected;
+            let mut label = Node::new(NodePath::new("row.title"), Kind::Label);
+            label.props.text = "Nightwalk".to_string();
+            label.props.size = Some(19.0);
+            label.props.face = Some("ui-regular");
+            label.rect = crate::tree::Rect::new(8.0, 0.0, 300.0, 52.0);
+            label.rect_exact = label.rect;
+            row.children.push(label);
+            tree.root.children.push(row);
+            let mut list = DrawList::new();
+            list.set_scale(1.0);
+            render(&tree, &mut fonts, &mut list, &DEFAULT, &Look::flat(0.0));
+            let mut uvs = Vec::new();
+            for batch in &list.batches {
+                if batch.kind != crate::scene::Kind::Text {
+                    continue;
+                }
+                let first = batch.first as usize;
+                let end = first + batch.count as usize;
+                uvs.extend(list.vertices[first..end].iter().map(|vertex| vertex.uv));
+            }
+            Some(uvs)
+        }
+        let Some(plain) = text_uvs(false) else {
+            return;
+        };
+        let Some(bold) = text_uvs(true) else {
+            return;
+        };
+        assert!(!plain.is_empty() && !bold.is_empty(), "the row painted no type");
+        assert_ne!(plain, bold, "a selected row painted the plain glyphs");
     }
 }
