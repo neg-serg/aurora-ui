@@ -582,10 +582,13 @@ fn surface(th: &Theme, node: &Node) -> Option<Rgba> {
 /// because its rows are wider than the plate the pane has always drawn. The class says which, and
 /// this is the one place that knows: the wash and the rail beside it must agree, or the rail ends up
 /// six pixels high of the row it belongs to.
-/// The typing caret's width: thin enough to read as a cursor rather than a glyph, and rounded up to
-/// whole device pixels by the draw list. A constant, not a literal at the call site: the caret is
-/// one object drawn by one renderer, and its weight should not be tuned per document.
-const CARET_W: f32 = 1.5;
+/// The typing caret's width: a terminal's cursor, not a hairline. It was 1.5 units in the label's
+/// own ink, which is invisible at a panel's title step and against a dim row — the one thing a line
+/// editor is read by is where the next character goes, and a cursor nobody finds is a field that
+/// looks like it is not listening. Three units in the accent, rounded up to whole device pixels by
+/// the draw list. A constant, not a literal at the call site: the caret is one object drawn by one
+/// renderer, and its weight should not be tuned per document.
+const CARET_W: f32 = 3.0;
 
 fn plate_box(node: &Node) -> crate::tree::Rect {
     let rect = node.rect;
@@ -1829,7 +1832,10 @@ fn draw_node(
             // baseline itself); the bar has to sit on the cap band, which starts one cap above the
             // baseline and not one cap above the line's top.
             let cap_top = baseline_y + line_y - cap_h;
-            list.rect(x + dx, cap_top, CARET_W, cap_h, colour);
+            // The accent, not the line's ink: a caret the colour of the text is a caret a reader
+            // finds only by moving it. It does not blink — a frame is a still picture and the
+            // owner asked for one that is always there.
+            list.rect(x + dx, cap_top, CARET_W, cap_h, th.accent_bright);
         }
         emitted += 1;
     }
