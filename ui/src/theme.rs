@@ -335,6 +335,20 @@ pub fn pitch(style: ViewStyle, pane_h: f32) -> f32 {
     }
 }
 
+/// The pitch a **hand** gets: the style's own number raised to the tap floor.
+///
+/// A 28-unit row is a row a mouse aims at; a finger misses it more often than it hits. Every
+/// measure of a list under a hand goes through this — the drawn rows, the tap that picks one, the
+/// rows a drag scrolls — so the picture and the target cannot disagree about how tall a row is.
+pub fn pitch_touch(style: ViewStyle, pane_h: f32, touch: bool) -> f32 {
+    let pitch = pitch(style, pane_h);
+    if touch {
+        pitch.max(GEOM.tap_min)
+    } else {
+        pitch
+    }
+}
+
 /// Below this pane height the thin style steps down to the compact pitch (`pitch`).
 pub const THIN_TALL_BELOW: f32 = 760.0;
 
