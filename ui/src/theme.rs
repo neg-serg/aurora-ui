@@ -113,13 +113,16 @@ pub enum Face {
     Symbols,
 }
 
-/// Type scale (px). A ~1.2 modular scale anchored at 19 px for list rows.
+/// Type scale (px): the seven steps the frame is set in, anchored at 19 px for list rows.
 ///
 /// The anchor is deliberately well above a terminal's 12-13 px: the app runs full-screen on a
 /// large display where the whole frame is read at arm's length, the compositor reports scale 1 on
 /// that panel, and `neg.nvim`'s cell sizes do not apply to a window with no character grid.
-/// Everything below scales with this anchor, so raising it is the single lever that makes the UI
-/// readable; the row pitches above move with it, or the two-line rows clip.
+///
+/// The steps are the sizes the frame was set in, **not** a modular ratio: the neighbours are
+/// 1.05–1.31 apart, and the table is where a change is made. The test at the foot freezes every
+/// value; the row pitches above (`GEOM`) are sized for these lines, so moving a step without
+/// moving a pitch clips a two-line row.
 pub struct TypeScale {
     pub display: f32, // now-playing title
     pub title: f32,   // app name
@@ -140,8 +143,12 @@ pub const TYPE: TypeScale = TypeScale {
     micro: 14.0,
 };
 
-/// Spacing and shape: the toolkit's own table. Multiples of 2 px so half-pixel offsets disappear
-/// at 1x scaling.
+/// Spacing and shape: the toolkit's own table.
+///
+/// Most of the **air** is on a 2 px rhythm (4, 6, 8, 10), which keeps half-pixel offsets out at
+/// 1x. Not every number here is air: the hairline is 1, the radii are 2–4, the rail is 3, and two
+/// insets are optical (5 and 7). A corner radius and a hairline are shapes and corrections, not
+/// spacing — the grid is the air's rule, not every number's.
 ///
 /// This is the **base** a document may name — air and gaps, row pitches, radii, the one hairline,
 /// the touch floor, a picture tile. A screen's anatomy (a top bar's height, a tab chip's offsets,
@@ -165,6 +172,9 @@ pub struct Geometry {
     pub image_tile: f32,
     /// Side of the cover tile in a dense row, when the lists wear covers: small enough to sit
     /// inside the 28-pitch with air, big enough to read as the album.
+    ///
+    /// The two tiles are **not** one formula: the thin row keeps two units of air either side and
+    /// the dense row four, so `row_h - tile` is 4 and 8. The styles breathe differently on purpose.
     pub image_tile_dense: f32,
     pub radius_sm: f32,
     pub radius_md: f32,
@@ -352,7 +362,9 @@ pub const GEOM: Geometry = Geometry {
     // are one shape. A document names it; `ViewStyle::tile` answers it for thin.
     image_tile: 48.0,
     // A dense row's sleeve, when the lists wear covers: the row's 28 less four of air either side.
-    // It is the "thinnest with sleeves" the switch gives without a third pitch for it.
+    // It is the "thinnest with sleeves" the switch gives without a third pitch for it. The two
+    // tiles are not one formula (2 units of air each side at thin, 4 at dense): a single
+    // `row_h - k` would move one of them.
     image_tile_dense: 20.0,
     // Near-square on purpose: a corner radius is the one piece of geometry neg does not have.
     radius_sm: 2.0,
@@ -381,6 +393,95 @@ pub const GEOM: Geometry = Geometry {
     stack: 10.0,
     inner: 5.0,
 };
+
+/// The opacity ladder: the weights a document may put on a wash.
+///
+/// A document spells `alpha="panel"`; the builder resolves the name here, the same way `GEOM`
+/// resolves a distance. The values are the steps the frame was tuned on — a scrim is not "any
+/// 80%" — so this is a closed table: a new step is a new row, argued for once, and the test at the
+/// foot keeps the ladder ordered and unique.
+///
+/// Why the toolkit owns it: the ladder is a property of the frame's surfaces, not of one screen,
+/// and a name is worth little if every host re-teaches the builder its own table.
+pub struct Alpha {
+    /// A wash that is not there: the first frame of a fade, a rule that is off.
+    pub off: f32,
+    /// The halo behind a chip's edge, and the second stop of a two-colour plate.
+    pub halo: f32,
+    /// A plate faint enough to read as a tint: the monogram under a missing sleeve, the soft end
+    /// of a scroll bar.
+    pub wash: f32,
+    /// A second stop one step above a wash (the output halo's pair).
+    pub veil: f32,
+    /// The scroll bar's grab over a list.
+    pub scroll: f32,
+    /// The grab's soft end, where the bar fades into the pane.
+    pub scroll_soft: f32,
+    /// The grab over a pane wide enough to carry a stronger bar.
+    pub scroll_hi: f32,
+    /// A separator that is a hint rather than a rule (the menu's verb line).
+    pub rule_soft: f32,
+    /// The alphabet rail's plate: a surface a letter can be read on.
+    pub plate: f32,
+    /// A rule the eye follows: the accent under the lit tab, the group hairline.
+    pub rule: f32,
+    /// The scrim under an overlay that leaves the frame readable behind it.
+    pub scrim: f32,
+    /// The deeper scrim: a clock over a quiet frame.
+    pub scrim_deep: f32,
+    /// A text plate's wash, and a drop ring over the rows.
+    pub shadow: f32,
+    /// The panel that carries a screen's own body.
+    pub panel: f32,
+    /// The modal: the keys table, where the frame behind is context and not content.
+    pub modal: f32,
+    /// No wash at all.
+    pub opaque: f32,
+}
+
+pub const ALPHA: Alpha = Alpha {
+    off: 0.0,
+    halo: 0.08,
+    wash: 0.10,
+    veil: 0.12,
+    scroll: 0.14,
+    scroll_soft: 0.15,
+    scroll_hi: 0.25,
+    rule_soft: 0.35,
+    plate: 0.45,
+    rule: 0.55,
+    scrim: 0.78,
+    scrim_deep: 0.82,
+    shadow: 0.85,
+    panel: 0.86,
+    modal: 0.96,
+    opaque: 1.0,
+};
+
+/// The weight a name means, or `None` when the name is not a step of the ladder. The builder asks
+/// this before it asks the model, so a document's `alpha="panel"` is the ladder's step and not a
+/// binding path that happens to share the spelling.
+pub fn alpha(name: &str) -> Option<f32> {
+    Some(match name {
+        "off" => ALPHA.off,
+        "halo" => ALPHA.halo,
+        "wash" => ALPHA.wash,
+        "veil" => ALPHA.veil,
+        "scroll" => ALPHA.scroll,
+        "scroll_soft" => ALPHA.scroll_soft,
+        "scroll_hi" => ALPHA.scroll_hi,
+        "rule_soft" => ALPHA.rule_soft,
+        "plate" => ALPHA.plate,
+        "rule" => ALPHA.rule,
+        "scrim" => ALPHA.scrim,
+        "scrim_deep" => ALPHA.scrim_deep,
+        "shadow" => ALPHA.shadow,
+        "panel" => ALPHA.panel,
+        "modal" => ALPHA.modal,
+        "opaque" => ALPHA.opaque,
+        _ => return None,
+    })
+}
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Theme {
@@ -898,4 +999,124 @@ pub fn over(top: Rgba, bottom: Rgba) -> Rgba {
         top[2] * a + bottom[2] * (1.0 - a),
         1.0,
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The type the frame is set in, frozen. A type step is a picture change: the row pitches are
+    /// sized for these lines, so a step that moves without its pitch clips a two-line row. The
+    /// values are not a formula (see [`TypeScale`]); this is where a change is stated.
+    #[test]
+    fn the_type_scale_is_the_one_the_frame_was_drawn_with() {
+        assert_eq!(TYPE.display, 34.0);
+        assert_eq!(TYPE.title, 26.0);
+        assert_eq!(TYPE.heading, 20.0);
+        assert_eq!(TYPE.body, 19.0);
+        assert_eq!(TYPE.label, 17.0);
+        assert_eq!(TYPE.caption, 15.5);
+        assert_eq!(TYPE.micro, 14.0);
+    }
+
+    /// The toolkit's geometry, frozen for the same reason: a refactor may change the arithmetic
+    /// and not the picture, and the app's chrome is derived from some of these values.
+    #[test]
+    fn the_geometry_is_the_one_the_frame_was_drawn_with() {
+        assert_eq!(GEOM.pad, 8.0);
+        assert_eq!(GEOM.gap, 6.0);
+        assert_eq!(GEOM.pane_gap, 6.0);
+        assert_eq!(GEOM.row_h, 52.0);
+        assert_eq!(GEOM.line_h, 20.0);
+        assert_eq!(GEOM.row_h_compact, 52.0);
+        assert_eq!(GEOM.row_h_dense, 28.0);
+        assert_eq!(GEOM.image_tile, 48.0);
+        assert_eq!(GEOM.image_tile_dense, 20.0);
+        assert_eq!(GEOM.radius_sm, 2.0);
+        assert_eq!(GEOM.radius_md, 3.0);
+        assert_eq!(GEOM.radius_lg, 4.0);
+        assert_eq!(GEOM.radius_pill, 3.0);
+        assert_eq!(GEOM.radius_art, 3.0);
+        assert_eq!(GEOM.line, 1.0);
+        assert_eq!(GEOM.row_inset, 4.0);
+        assert_eq!(GEOM.row_gap, 2.0);
+        assert_eq!(GEOM.rail_w, 3.0);
+        assert_eq!(GEOM.gutter, 34.0);
+        assert_eq!(GEOM.bar_w, 3.0);
+        assert_eq!(GEOM.bar_inset, 7.0);
+        assert_eq!(GEOM.alphabet_w, 18.0);
+        assert_eq!(GEOM.alphabet_gap, 4.0);
+        assert_eq!(GEOM.alphabet_readout_w, 40.0);
+        assert_eq!(GEOM.alphabet_readout_h, 44.0);
+        assert_eq!(GEOM.tap_min, 44.0);
+        assert_eq!(GEOM.stack, 10.0);
+        assert_eq!(GEOM.inner, 5.0);
+    }
+
+    /// The ladder is a ladder: strictly ascending, no two names for one weight, and a number is
+    /// not a step — the builder asks this table, and the documents name it.
+    #[test]
+    fn the_opacity_ladder_is_ordered_and_unique() {
+        let steps = [
+            ("off", ALPHA.off),
+            ("halo", ALPHA.halo),
+            ("wash", ALPHA.wash),
+            ("veil", ALPHA.veil),
+            ("scroll", ALPHA.scroll),
+            ("scroll_soft", ALPHA.scroll_soft),
+            ("scroll_hi", ALPHA.scroll_hi),
+            ("rule_soft", ALPHA.rule_soft),
+            ("plate", ALPHA.plate),
+            ("rule", ALPHA.rule),
+            ("scrim", ALPHA.scrim),
+            ("scrim_deep", ALPHA.scrim_deep),
+            ("shadow", ALPHA.shadow),
+            ("panel", ALPHA.panel),
+            ("modal", ALPHA.modal),
+            ("opaque", ALPHA.opaque),
+        ];
+        assert_eq!(
+            steps.len(),
+            16,
+            "a step was added or removed; name it here and in the documents"
+        );
+        let mut previous = -1.0;
+        for (name, value) in steps {
+            assert_eq!(alpha(name), Some(value), "`{name}` does not answer");
+            assert!(
+                value > previous,
+                "`{name}` ({value}) does not climb past {previous}"
+            );
+            previous = value;
+        }
+        assert_eq!(alpha("0.86"), None, "a number is not a step of the ladder");
+        assert_eq!(alpha("not_a_step"), None);
+    }
+
+    /// A view's tile sits in its row: the air above it is the air below it, which is what the two
+    /// styles' different pitches keep true without either tile being a formula of the other.
+    #[test]
+    fn a_views_tile_is_its_row_less_the_air_on_both_sides() {
+        for style in [ViewStyle::Thin, ViewStyle::Compact] {
+            assert_eq!(
+                style.tile_top(),
+                (style.row_h() - style.tile()) * 0.5,
+                "{style:?} does not centre its tile"
+            );
+            assert!(style.tile() <= style.row_h(), "{style:?}");
+        }
+        // The two styles breathe differently: 2 units above the tile at thin, 4 at compact. A
+        // single `row_h - k` formula would move one of the two tiles.
+        assert_eq!(ViewStyle::Thin.tile_top(), 2.0);
+        assert_eq!(ViewStyle::Compact.tile_top(), 4.0);
+    }
+
+    /// Only the thin style steps down in a short window, and exactly at the threshold: the
+    /// breakpoint is a rule with a number, not a number with a comment.
+    #[test]
+    fn the_short_window_steps_only_the_thin_style() {
+        assert_eq!(pitch(ViewStyle::Thin, THIN_TALL_BELOW), GEOM.row_h);
+        assert_eq!(pitch(ViewStyle::Thin, THIN_TALL_BELOW - 1.0), GEOM.row_h_compact);
+        assert_eq!(pitch(ViewStyle::Compact, THIN_TALL_BELOW - 1.0), GEOM.row_h_dense);
+    }
 }

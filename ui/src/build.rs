@@ -653,11 +653,16 @@ fn build_at(
     }
     for (attr, slot) in [("alpha", 0u8), ("alpha2", 1u8)] {
         if let Some(alpha) = element.attr(attr) {
-            // A number, or one the model supplies — the settings scrim fades with the overlay's
-            // `reveal`, which only the app knows.
-            let alpha = &resolve(alpha, bind, scope).unwrap_or_else(|| alpha.to_string());
-            let parsed: f32 = alpha.parse().map_err(|_| BuildProblem {
-                message: format!("`{attr}=\"{alpha}\"` is not a number"),
+            // A name on the opacity ladder first (`alpha="panel"`), then a value the model supplies
+            // — the settings scrim fades with the overlay's `reveal`, which only the app knows —
+            // then a plain number for a document outside the tree. The ladder is asked first so a
+            // model path that happened to share a step's name could not shadow it.
+            let resolved = crate::theme::alpha(alpha)
+                .map(|step| step.to_string())
+                .or_else(|| resolve(alpha, bind, scope))
+                .unwrap_or_else(|| alpha.to_string());
+            let parsed: f32 = resolved.parse().map_err(|_| BuildProblem {
+                message: format!("`{attr}=\"{alpha}\"` is neither an opacity name nor a number"),
                 pos: element.attr_pos(attr).unwrap_or(element.pos),
             })?;
             if slot == 0 {
