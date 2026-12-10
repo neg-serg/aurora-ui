@@ -2248,6 +2248,83 @@ mod tests {
         assert_eq!(short.x, 200.0);
     }
 
+    /// A marquee draws its whole line and slides it inside the box: nothing is cut, the run moves
+    /// left by the clock the label was handed, and the scissor is the box the line stands in. The
+    /// travel is the renderer's own measurement — that is the point of doing this here rather than
+    /// in a pane that would have to repeat the layout's arithmetic.
+    #[test]
+    fn a_marquee_slides_its_whole_line_inside_the_box() {
+        use crate::paint;
+        use crate::tree::{Fit, Rect};
+        let mut fonts = Fonts::new();
+        if !fonts.has_fonts() {
+            return;
+        }
+        let box_ = Rect::new(40.0, 20.0, 120.0, 20.0);
+        let label = |slide: f32| {
+            let mut label = node(Kind::Label);
+            label.path = NodePath::new("word");
+            label.props.text = "a word far too long for its little box, twice over and then some".to_string();
+            label.props.fit = Fit::Marquee;
+            label.props.slide = Some(slide);
+            label.rect = box_;
+            label.rect_exact = box_;
+            label
+        };
+        let mut painted = |label: Node| {
+            let mut root = node(Kind::Pane);
+            root.rect = Rect::new(0.0, 0.0, 400.0, 100.0);
+            root.rect_exact = root.rect;
+            root.children.push(label);
+            paint::force(Some(true));
+            let _ = paint::take();
+            let mut list = scene::scene::DrawList::new();
+            list.set_scale(1.0);
+            render(
+                &Tree::new(root),
+                &mut fonts,
+                &mut list,
+                &DEFAULT,
+                &Look::flat(0.0),
+            );
+            paint::take()
+        };
+        let head = painted(label(0.0));
+        let run = head
+            .iter()
+            .find(|run| run.id == Some("word"))
+            .expect("the word is painted");
+        assert_eq!(
+            run.text, "a word far too long for its little box, twice over and then some",
+            "nothing is cut: the whole line is handed to the shaper"
+        );
+        assert_eq!(run.x, box_.x, "a warm reader sees the head of the word");
+        // The clip is the box whenever the line is wider than it — at the head too, or the word
+        // would paint over its neighbours before it ever moved.
+        assert_eq!(
+            run.clip,
+            Some([box_.x, box_.y, box_.w, box_.h]),
+            "the box ends the line"
+        );
+        // Half a second into the leg: the word has travelled, and the box is its scissor. The leg is
+        // `travel / SPEED`, and any travel wider than 18 units is still on the way at 0.5 s.
+        let slid = painted(label(crate::marquee::HOLD + 0.5));
+        let run = slid
+            .iter()
+            .find(|run| run.id == Some("word"))
+            .expect("the word is painted");
+        assert!(
+            (run.x - (box_.x - 0.5 * crate::marquee::SPEED)).abs() < 1.0,
+            "half a second of the leg: {}",
+            run.x
+        );
+        assert_eq!(
+            run.clip,
+            Some([box_.x, box_.y, box_.w, box_.h]),
+            "and the box still ends it while it travels"
+        );
+    }
+
     #[test]
     fn a_class_names_its_corner() {
         assert_eq!(class_radius("bar", 40.0), Some(0.0), "the bars run edge to edge");
