@@ -140,6 +140,11 @@ pub enum Fit {
     /// Cut the head and lead with an ellipsis — for a path, where the tail is the distinguishing
     /// half (`…/2016 - Rust & Bone` next to `…/2016 - Rust & Bone II`).
     Start,
+    /// Do not cut at all: slide the whole line inside the box once its reader has left it alone,
+    /// so a word under the cursor can be finished instead of ellipsised (`crate::marquee`). The
+    /// clock is the label's `slide`: the seconds the keys have been quiet. A line that fits, or one
+    /// whose `slide` is zero, is drawn exactly where it stands.
+    Marquee,
 }
 
 impl Fit {
@@ -149,6 +154,7 @@ impl Fit {
             Fit::End => "end",
             Fit::Middle => "middle",
             Fit::Start => "start",
+            Fit::Marquee => "marquee",
         }
     }
 }
@@ -326,6 +332,10 @@ pub struct Props {
     /// not layout: the box is placed by the tree, the line is nudged by the type it is set in.
     pub text_dx: Option<f32>,
     pub text_dy: Option<f32>,
+    /// How long this line has been left alone, in seconds, for a `fit="marquee"` label: the
+    /// marquee's clock, read by [`crate::marquee::offset`]. `None` and `0.0` both mean "at the
+    /// head", which is what every line that is not under the cursor answers.
+    pub slide: Option<f32>,
     /// Where the typing caret goes, as a byte offset into the label's own `text`. `None` means the
     /// label shows no caret. The renderer measures the prefix and paints a bar there: a caret
     /// character in the string would advance the line, and a value whose tail shifts while the

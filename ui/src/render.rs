@@ -1617,7 +1617,11 @@ fn draw_node(
             // The tail survives and the ellipsis leads: a path is told from its neighbour by its
             // end, and its head is the shelf every row of that album shares.
             Fit::Start => fonts.fit_tail_weighted(&node.props.text, size, room, face, bold),
+            // Nothing is cut: the line is whole and slides inside the box below, because its reader
+            // has left it alone long enough to want its end.
+            Fit::Marquee => node.props.text.clone(),
         };
+        let marquee = node.props.fit == Fit::Marquee;
         // Vertical centring lives here, not in layout: the tree gives a label its row's height, and
         // the glyphs sit on a baseline inside that box.
         //
@@ -1638,7 +1642,7 @@ fn draw_node(
             // line's: the ` · ` between segments is the line's second ink. Only an untruncated
             // line can be cut this way — a cut in the middle of a hint is not the string the caps
             // were measured against, so a folded line is painted plain.
-            true if node.style.keys && fitted == node.props.text => Some(hint_runs(&fitted)),
+            true if node.style.keys && !marquee && fitted == node.props.text => Some(hint_runs(&fitted)),
             // A turned line stays one run: the rotation is performed on a single shaped line and
             // every caller of the rotation is a column header, not a number in a gutter.
             true if node.props.sep_ink.is_some() || node.props.pad_zeros => {
@@ -1667,12 +1671,26 @@ fn draw_node(
             }
             crate::tree::Align::End => exact.x + (exact.w - width).max(0.0),
         } + node.props.text_dx.unwrap_or(0.0);
+        // The marquee's offset: what the box cannot hold is the travel, and the label's `slide` is
+        // the clock. The renderer measures the travel itself, so no document repeats the geometry
+        // of the box it is drawn in — the reason this is the text layer's job and not a pane's.
+        let (marquee_offset, marquee_travel) = if marquee {
+            let ink = fonts.measure_weighted(&fitted, size, face, bold);
+            let travel = (ink - room).max(0.0);
+            (
+                crate::marquee::offset(node.props.slide.unwrap_or(0.0), travel),
+                travel,
+            )
+        } else {
+            (0.0, 0.0)
+        };
+        let x = x - marquee_offset;
         // A key's cap: a small rounded plate under the glyphs, sized to the run and never to the
         // column it sits in — a chord's cap that filled a two-hundred-unit column would be a bar,
         // and the point is that the box fills the *key*. The plate is the ink's own wash at
         // [`KEY_CAP_WEIGHT`]: a dark key on every ground a skin ships, dark enough that the accent
         // chord standing on it is the loud part, and never a grey button the pointer could press.
-        if node.style.key && width > 0.0 {
+        if node.style.key && !marquee && width > 0.0 {
             let pad = 4.0;
             let cap_h = (size * 1.5).min(exact.h - 1.0).max(size);
             let cap_y = exact.y + (exact.h - cap_h) * 0.5;
@@ -1693,7 +1711,7 @@ fn draw_node(
         // are `key — words`, joined by ` · `, so the caps are painted first at the advances the
         // shaper will use for the words themselves. Truncated text is left plain: a cut in the
         // middle of a hint is not the string the caps were measured against.
-        if node.style.keys && width > 0.0 && fitted == node.props.text {
+        if node.style.keys && !marquee && width > 0.0 && fitted == node.props.text {
             let pad = 4.0;
             let cap_h = (size * 1.5).min(exact.h - 1.0).max(size);
             let cap_y = exact.y + (exact.h - cap_h) * 0.5;
@@ -1730,6 +1748,7 @@ fn draw_node(
             && node.props.angle == 0.0
             && runs.is_none()
             && width > 0.0
+            && !marquee
         {
             paint_link(
                 list,
@@ -1776,6 +1795,15 @@ fn draw_node(
             key_colour[3] *= weight;
         }
 
+        // A sliding line is painted inside its own box: the word is whole, so something has to end
+        // it at the box's edge, and the clip is that answer rather than a cut of the string.
+        let marquee_clip = if marquee_travel > 0.0 {
+            let previous = list.clip();
+            list.set_clip(Some([exact.x, exact.y, exact.w, exact.h]));
+            Some(previous)
+        } else {
+            None
+        };
         paint::with_id(leak_path(&node.path), || {
             // The box the line is centred in, recorded beside the run: the check that asks "is this
             // ink centred" must compare like with like, and the tree holds the snapped rect.
@@ -1813,6 +1841,9 @@ fn draw_node(
                 pen
             })
         });
+        if let Some(previous) = marquee_clip {
+            list.set_clip(previous);
+        }
         // The caret is a bar the renderer places at the measured prefix, not a character in the
         // string: a glyph would advance the line, and a value that shifts under the cursor as it
         // moves is a value that looks like it is sliding. A byte offset keeps the bar on the text

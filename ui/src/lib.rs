@@ -55,6 +55,7 @@ pub mod frame;
 pub mod i18n;
 pub mod json;
 pub mod layout;
+pub mod marquee;
 pub mod measure;
 pub mod paint;
 pub mod render;

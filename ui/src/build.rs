@@ -308,6 +308,7 @@ fn fit_of(name: &str) -> Option<Fit> {
         "end" => Fit::End,
         "middle" => Fit::Middle,
         "start" => Fit::Start,
+        "marquee" => Fit::Marquee,
         _ => return None,
     })
 }
@@ -867,6 +868,15 @@ fn build_at(
             }
         }
     }
+    // The marquee's clock: the seconds the keys have been quiet, which is the only number the
+    // renderer cannot derive (it measures the travel; the caller owns the time).
+    if let Some(value) = element.attr("slide") {
+        let resolved = number_of(value, bind, scope).or_else(|| value.trim().parse::<f32>().ok());
+        node.props.slide = Some(resolved.ok_or_else(|| BuildProblem {
+            message: format!("`slide=\"{value}\"` is not a number"),
+            pos: element.attr_pos("slide").unwrap_or(element.pos),
+        })?);
+    }
     if let Some(size) = element.attr("glyph_size") {
         node.props.glyph_size = Some(size.parse().map_err(|_| BuildProblem {
             message: format!("`glyph_size=\"{size}\"` is not a number"),
@@ -1334,6 +1344,25 @@ mod tests {
             .with_flag("playing", true);
         let tree = build(&document, &bind).expect("a tree");
         assert_eq!(tree.root.children[0].style.ink, Some("text"));
+    }
+
+    /// A label can ask to slide instead of being cut: `fit="marquee"` takes the line whole and its
+    /// `slide` is the clock — the seconds the reader has left it alone. Both are the document's
+    /// declarations, and the number may come from the binding like any other measured value.
+    #[test]
+    fn a_label_can_ask_for_the_marquee_and_its_clock() {
+        let document = parse(r#"<pane><label text="a.b" fit="marquee" slide="row.quiet"/></pane>"#);
+        let bind = MapBind::new()
+            .with_text("a.b", "a word")
+            .with_number("row.quiet", 2.5);
+        let tree = build(&document, &bind).expect("a tree");
+        let label = &tree.root.children[0];
+        assert_eq!(label.props.fit, crate::tree::Fit::Marquee);
+        assert_eq!(label.props.slide, Some(2.5));
+        // The clock is optional: a label without one stands at the head of its word.
+        let document = parse(r#"<pane><label text="a.b" fit="marquee"/></pane>"#);
+        let tree = build(&document, &MapBind::new().with_text("a.b", "a word")).expect("a tree");
+        assert_eq!(tree.root.children[0].props.slide, None);
     }
 
     /// A label can name a **second ink** for the marks between its facts: the string is the same
