@@ -51,6 +51,7 @@ pub mod color;
 pub mod doc;
 pub mod events;
 pub mod frame;
+pub mod fuzzy;
 /// The host's language hook: a literal in its words, and which way its lines read.
 pub mod i18n;
 pub mod json;
