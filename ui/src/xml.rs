@@ -328,7 +328,10 @@ impl<'a> Parser<'a> {
                 Some(b'<') => {
                     children.push(self.read_element()?);
                 }
-                Some(_) => unreachable!("skip_trivia leaves whitespace or a tag"),
+                // A non-`<` byte after the trivia is **text that followed a comment**:
+                // `<a><!--note-->words</a>` is one content, not a parse failure. The next pass of
+                // the loop collects it (and always advances, so this cannot spin).
+                Some(_) => continue,
             }
         }
 
@@ -399,6 +402,15 @@ mod tests {
         let names: Vec<&str> = root.attrs.iter().map(|(k, _, _)| k.as_str()).collect();
         assert_eq!(names, vec!["a", "b"]);
         assert_eq!(root.attr_pos("a").map(|p| (p.line, p.column)), Some((1, 7)));
+    }
+
+    #[test]
+    fn text_after_a_comment_is_still_content() {
+        // Found by the `markup` fuzz target: a comment in the middle of an element's words left a
+        // non-tag byte for the content loop, which called it impossible.
+        let root = parse("<a>before<!--a note-->after</a>").expect("it parses");
+        assert_eq!(root.text, "beforeafter", "a comment is not the end of the words");
+        assert!(root.children.is_empty());
     }
 
     #[test]
