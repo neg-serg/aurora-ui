@@ -121,16 +121,10 @@ pub fn dispatch(tree: &mut Tree, pointer: Pointer) -> Outcome {
         Pointer::Moved { x, y } | Pointer::Pressed { x, y } | Pointer::Released { x, y } => (x, y),
     };
 
-    // Clear the previous hover, then set the new one: a full walk of a few hundred nodes per event
-    // is cheaper than tracking the previous one and getting it wrong after a rebuild.
-    tree.for_each_mut(&mut |node| node.state.hovered = false);
-
-    let hit_path = hit_test(tree, x, y).map(|node| node.path.clone());
-    if let Some(path) = &hit_path {
-        if let Some(node) = tree.find_mut(path.as_str()) {
-            node.state.hovered = true;
-        }
-    }
+    // Clear the previous hover and find the new hit in one traversal; the flag is written on the
+    // hit node as it is found, so no second path lookup is needed.
+    let mut hit_path = None;
+    hover_and_hit(&mut tree.root, x, y, true, &mut hit_path);
 
     let target = hit_path.as_ref().and_then(|path| interactive(tree, path));
     Outcome {
@@ -140,6 +134,23 @@ pub fn dispatch(tree: &mut Tree, pointer: Pointer) -> Outcome {
             Pointer::Pressed { .. } | Pointer::Released { .. } => target,
         },
     }
+}
+
+fn hover_and_hit(node: &mut Node, x: f32, y: f32, allow_hit: bool, hovered: &mut Option<NodePath>) -> bool {
+    node.state.hovered = false;
+    let inside = allow_hit && !node.state.hidden && node.rect.contains(x, y);
+    let mut found = false;
+    for child in node.children.iter_mut().rev() {
+        if hover_and_hit(child, x, y, inside && !found, hovered) {
+            found = true;
+        }
+    }
+    if inside && !found && hittable(node) {
+        node.state.hovered = true;
+        *hovered = Some(node.path.clone());
+        return true;
+    }
+    found
 }
 
 /// Whether a rect is under the pointer — exported because tests and the binary both ask.
