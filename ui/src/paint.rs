@@ -113,6 +113,9 @@ thread_local! {
 /// Name everything drawn inside `f` — the hook a draw function uses to say "this is the row's
 /// title" without threading a name through every helper it calls.
 pub fn with_id<R>(id: &'static str, f: impl FnOnce() -> R) -> R {
+    if !enabled() {
+        return f();
+    }
     CURRENT_ID.with(|stack| stack.borrow_mut().push(id));
     struct Pop;
     impl Drop for Pop {
@@ -133,6 +136,9 @@ pub fn current_id() -> Option<&'static str> {
 
 /// Say which exact box the lines drawn inside `f` are being centred in.
 pub fn with_box<R>(y: f32, h: f32, f: impl FnOnce() -> R) -> R {
+    if !enabled() {
+        return f();
+    }
     CURRENT_BOX.with(|stack| stack.borrow_mut().push((y, h)));
     struct Pop;
     impl Drop for Pop {

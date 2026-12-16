@@ -1075,7 +1075,7 @@ fn draw_node(
                     if value >= 1.0 {
                         let ink_box = vfd_ink(plate, value as u32);
                         paint::shape(paint::Shape {
-                            id: leak_path(&node.path),
+                            id: node_id(&node.path),
                             x: ink_box.x,
                             y: ink_box.y,
                             w: ink_box.w,
@@ -1578,7 +1578,7 @@ fn draw_node(
             } else {
                 nudge
             };
-            paint::with_id(leak_path(&node.path), || {
+            paint::with_id(node_id(&node.path), || {
                 fonts.layout_line(list, text, x, y, size, Face::Symbols, ink(th, node.style.ink))
             });
             if let Some(centre) = cap_target {
@@ -1804,7 +1804,7 @@ fn draw_node(
         } else {
             None
         };
-        paint::with_id(leak_path(&node.path), || {
+        paint::with_id(node_id(&node.path), || {
             // The box the line is centred in, recorded beside the run: the check that asks "is this
             // ink centred" must compare like with like, and the tree holds the snapped rect.
             paint::with_box(exact.y, exact.h, || {
@@ -2048,6 +2048,9 @@ fn vfd_ink(plate: crate::tree::Rect, value: u32) -> crate::tree::Rect {
 /// overflows its box or catches the neighbour's rule. This is the same reason the painted runs
 /// carry their own baseline instead of a check measuring ink bottoms.
 fn record_mark(list: &DrawList, first: usize, node: &Node, colour: [f32; 4], anchored: bool) {
+    if !paint::enabled() {
+        return;
+    }
     let Some(painted) = list.vertices.get(first..).filter(|v| !v.is_empty()) else {
         return;
     };
@@ -2061,7 +2064,7 @@ fn record_mark(list: &DrawList, first: usize, node: &Node, colour: [f32; 4], anc
     }
     let inv = 1.0 / list.scale();
     paint::shape(paint::Shape {
-        id: leak_path(&node.path),
+        id: node_id(&node.path),
         x: x0 * inv,
         y: y0 * inv,
         w: (x1 - x0) * inv,
@@ -2069,6 +2072,14 @@ fn record_mark(list: &DrawList, first: usize, node: &Node, colour: [f32; 4], anc
         ink: colour,
         anchored,
     });
+}
+
+fn node_id(path: &crate::tree::NodePath) -> &'static str {
+    if paint::enabled() {
+        leak_path(path)
+    } else {
+        ""
+    }
 }
 
 fn leak_path(path: &crate::tree::NodePath) -> &'static str {

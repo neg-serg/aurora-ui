@@ -876,9 +876,21 @@ impl Tree {
             && self.root.props.text.is_empty()
     }
 
-    /// The node at `path`, if it exists.
+    /// The node at `path`, if it exists. A direct depth-first walk avoids allocating the whole
+    /// node list just to look one node up.
     pub fn find(&self, path: &str) -> Option<&Node> {
-        self.walk().into_iter().find(|n| n.path.as_str() == path)
+        fn visit<'a>(node: &'a Node, path: &str) -> Option<&'a Node> {
+            if node.path.as_str() == path {
+                return Some(node);
+            }
+            for child in &node.children {
+                if let Some(found) = visit(child, path) {
+                    return Some(found);
+                }
+            }
+            None
+        }
+        visit(&self.root, path)
     }
 
     pub fn find_mut(&mut self, path: &str) -> Option<&mut Node> {
