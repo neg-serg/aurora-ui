@@ -256,6 +256,7 @@ fn ta_style(spec: &LayoutSpec) -> Style {
 struct Engine {
     engine: TaffyTree<()>,
     nodes: std::collections::HashMap<crate::tree::NodePath, Slot>,
+    epoch: u64,
 }
 
 /// One path's standing in the engine: its id, the style the style-cache saw last, and the children it was given.
@@ -263,6 +264,7 @@ struct Slot {
     id: NodeId,
     style: Style,
     children: Vec<crate::tree::NodePath>,
+    seen: u64,
 }
 
 thread_local! {
@@ -291,14 +293,20 @@ pub fn layout(tree: &mut Tree, extent: (f32, f32), scale: f32) -> Result<(), Lay
 /// cannot, because every document builds it as `<root>`.
 pub fn layout_as(key: &str, tree: &mut Tree, extent: (f32, f32), scale: f32) -> Result<(), LayoutProblem> {
     let scale = if scale > 0.0 { scale } else { 1.0 };
-    let key = key.to_string();
     ENGINES.with(|map| {
         let mut engines = map.borrow_mut();
-        let Engine { engine, nodes } = engines.entry(key).or_default();
-        let root = sync(engine, nodes, &tree.root, None)?;
-        // Remove what the frame no longer has: the paths present this frame are exactly the ones synced, and a stale
-        // node left in the graph would keep taking part in the layout of a tree it is not in.
-        prune(engine, nodes, &tree.root);
+        let engine = match engines.get_mut(key) {
+            Some(engine) => engine,
+            None => engines.entry(key.to_string()).or_default(),
+        };
+        let Engine { engine, nodes, epoch } = engine;
+        *epoch = epoch.wrapping_add(1);
+        let current = *epoch;
+        let root = sync(engine, nodes, &tree.root, None, current)?;
+        // Remove what the frame no longer has: the paths present this frame are exactly the ones
+        // synced with the current epoch, and a stale node left in the graph would keep taking part
+        // in the layout of a tree it is not in.
+        prune(engine, nodes, current);
         lay(engine, root, tree, extent, scale)
     })
 }
@@ -353,13 +361,15 @@ fn sync(
     nodes: &mut std::collections::HashMap<crate::tree::NodePath, Slot>,
     node: &Node,
     parent: Option<NodeId>,
+    epoch: u64,
 ) -> Result<NodeId, LayoutProblem> {
     let style = ta_style(&node.layout);
     // The id first, so the borrow of `nodes` ends before the children are walked.
-    let (id, changed) = match nodes.get(&node.path) {
+    let (id, changed) = match nodes.get_mut(&node.path) {
         Some(slot) => {
             let id = slot.id;
             let changed = slot.style != style;
+            slot.seen = epoch;
             (id, changed)
         }
         None => {
@@ -372,6 +382,7 @@ fn sync(
                     id,
                     style: style.clone(),
                     children: Vec::new(),
+                    seen: epoch,
                 },
             );
             (id, false)
@@ -387,44 +398,41 @@ fn sync(
         }
     }
     let _ = parent;
-    let wanted: Vec<crate::tree::NodePath> = node.children.iter().map(|c| c.path.clone()).collect();
-    let mut ids = Vec::with_capacity(wanted.len());
+    let mut ids = Vec::with_capacity(node.children.len());
     for child in &node.children {
-        ids.push(sync(engine, nodes, child, Some(id))?);
+        ids.push(sync(engine, nodes, child, Some(id), epoch)?);
     }
-    let stale = nodes
-        .get(&node.path)
-        .map(|slot| slot.children != wanted)
-        .unwrap_or(false);
+    let stale = nodes.get(&node.path).is_some_and(|slot| {
+        slot.children.len() != node.children.len()
+            || slot
+                .children
+                .iter()
+                .zip(&node.children)
+                .any(|(path, child)| path.as_str() != child.path.as_str())
+    });
     if stale {
         engine
             .set_children(id, &ids)
             .map_err(|e| LayoutProblem(format!("children were refused: {e:?}")))?;
         if let Some(slot) = nodes.get_mut(&node.path) {
-            slot.children = wanted;
+            slot.children.clear();
+            slot.children
+                .extend(node.children.iter().map(|child| child.path.clone()));
         }
     }
     Ok(id)
 }
 
-/// Drop the paths this frame does not have, deepest first, so a subtree removed from the document stops counting.
+/// Drop the paths this frame did not visit, so a subtree removed from the document stops counting.
 fn prune(
     engine: &mut TaffyTree<()>,
     nodes: &mut std::collections::HashMap<crate::tree::NodePath, Slot>,
-    root: &Node,
+    epoch: u64,
 ) {
-    let mut live = std::collections::HashSet::new();
-    fn walk<'a>(node: &'a Node, live: &mut std::collections::HashSet<&'a str>) {
-        live.insert(node.path.as_str());
-        for child in &node.children {
-            walk(child, live);
-        }
-    }
-    walk(root, &mut live);
     let dead: Vec<crate::tree::NodePath> = nodes
-        .keys()
-        .filter(|path| !live.contains(path.as_str()))
-        .cloned()
+        .iter()
+        .filter(|(_, slot)| slot.seen != epoch)
+        .map(|(path, _)| path.clone())
         .collect();
     for path in dead {
         if let Some(slot) = nodes.remove(&path) {
