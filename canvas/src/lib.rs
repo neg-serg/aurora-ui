@@ -368,6 +368,10 @@ pub enum Layer {
     /// the keys while it is up; the runtime keeps the way in (`ctrl+t` for the clock) and the way out
     /// (`esc` reaches the plugin first).
     Overlay,
+    /// A headless helper process: no painted box, but the runtime still calls its frame every
+    /// frame so it can exchange state and commands with its sidecar. A service contributes no
+    /// height and its ops (if it has the draw grant) are discarded.
+    Service,
 }
 
 #[cfg(test)]

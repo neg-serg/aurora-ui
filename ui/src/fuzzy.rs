@@ -12,6 +12,37 @@ pub fn fuzzy_score(haystack: &str, needle: &str) -> Option<i32> {
     if needle.is_empty() {
         return Some(0);
     }
+    // ASCII is the overwhelmingly common case for paths and names; walk the bytes without
+    // allocating a lowercase String and Vec<char> for every candidate.
+    if haystack.is_ascii() && needle.is_ascii() {
+        let haystack = haystack.as_bytes();
+        let needle = needle.as_bytes();
+        let mut score = 0i32;
+        let mut at = 0usize;
+        let mut previous: Option<usize> = None;
+        for &want in needle {
+            let want = want.to_ascii_lowercase();
+            let found = haystack[at..]
+                .iter()
+                .position(|byte| byte.to_ascii_lowercase() == want)
+                .map(|position| at + position)?;
+            score += if previous.is_some_and(|p| p + 1 == found) {
+                18
+            } else {
+                0
+            };
+            let boundary = found == 0
+                || matches!(
+                    haystack.get(found - 1).map(|byte| byte.to_ascii_lowercase()),
+                    Some(b' ') | Some(b'_') | Some(b'-') | Some(b'.') | Some(b'/')
+                );
+            score += if boundary { 12 } else { 2 };
+            score -= (found as i32).min(40) / 4;
+            previous = Some(found);
+            at = found + 1;
+        }
+        return Some(score);
+    }
     let hay: Vec<char> = haystack.to_lowercase().chars().collect();
     let mut score = 0i32;
     let mut at = 0usize;

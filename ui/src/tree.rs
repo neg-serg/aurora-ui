@@ -899,17 +899,17 @@ impl Tree {
     /// Check the invariants a tree must hold before anything else may use it:
     /// unique paths, children under their parent, and no children under a label.
     pub fn validate(&self) -> Result<(), BuildError> {
-        let mut seen: Vec<&str> = Vec::new();
+        use std::collections::HashSet;
+        let mut seen: HashSet<&str> = HashSet::new();
         let mut problem = None;
-        fn visit<'a>(node: &'a Node, seen: &mut Vec<&'a str>, problem: &mut Option<BuildError>) {
+        fn visit<'a>(node: &'a Node, seen: &mut HashSet<&'a str>, problem: &mut Option<BuildError>) {
             if problem.is_some() {
                 return;
             }
-            if seen.contains(&node.path.as_str()) {
+            if !seen.insert(node.path.as_str()) {
                 *problem = Some(BuildError::DuplicatePath(node.path.as_str().to_string()));
                 return;
             }
-            seen.push(node.path.as_str());
             if !node.children.is_empty() && node.kind == Kind::Label {
                 *problem = Some(BuildError::BarrenChild {
                     parent: node.path.as_str().to_string(),

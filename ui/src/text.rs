@@ -1002,6 +1002,17 @@ impl Fonts {
         width
     }
 
+    /// Measure a one-off fit candidate without touching the persistent shaped cache. Binary-search
+    /// candidates are shaped once and never asked again, so inserting them used to flush the whole
+    /// hot cache every handful of fitted labels.
+    fn measure_uncached(&mut self, text: &str, size: f32, face: Face, bold: bool) -> f32 {
+        let buffer = self.buffer(text, size, face, bold);
+        buffer
+            .layout_runs()
+            .flat_map(|run| run.glyphs.iter().map(|g| g.w))
+            .sum()
+    }
+
     /// The shaped run for `text`: the cached one, or a fresh shape.
     ///
     /// Taken *out* of the table rather than borrowed from it: `layout_line` needs `&mut
@@ -1058,7 +1069,7 @@ impl Fonts {
             return String::new();
         }
         let sample: String = chars.iter().collect();
-        if !over_cap && self.measure_weighted(&sample, size, face, bold) <= max_w {
+        if !over_cap && self.measure_uncached(&sample, size, face, bold) <= max_w {
             return sample;
         }
         let mut best = String::new();
@@ -1068,7 +1079,7 @@ impl Fonts {
             let mid = (lo + hi + 1) / 2;
             let end = floor_bound(&bounds, mid);
             let candidate: String = chars[..end].iter().collect::<String>() + "…";
-            if self.measure_weighted(&candidate, size, face, bold) <= max_w {
+            if self.measure_uncached(&candidate, size, face, bold) <= max_w {
                 best = candidate;
                 lo = mid;
             } else {
@@ -1100,7 +1111,7 @@ impl Fonts {
             return String::new();
         }
         let sample: String = chars.iter().collect();
-        if !over_cap && self.measure_weighted(&sample, size, face, bold) <= max_w {
+        if !over_cap && self.measure_uncached(&sample, size, face, bold) <= max_w {
             return sample;
         }
         // The same binary search, over the number of characters *kept* (half at the head, half at
@@ -1124,7 +1135,7 @@ impl Fonts {
                 // Clusters larger than the kept budget: keep the head, the old fallback's answer.
                 chars[..head_end].iter().collect::<String>() + "…"
             };
-            if self.measure_weighted(&candidate, size, face, bold) <= max_w {
+            if self.measure_uncached(&candidate, size, face, bold) <= max_w {
                 best = Some(candidate);
                 lo = keep + 1;
             } else {
@@ -1158,7 +1169,7 @@ impl Fonts {
             return String::new();
         }
         let sample: String = chars.iter().collect();
-        if !over_cap && self.measure_weighted(&sample, size, face, bold) <= max_w {
+        if !over_cap && self.measure_uncached(&sample, size, face, bold) <= max_w {
             return sample;
         }
         let mut best = String::new();
@@ -1169,7 +1180,7 @@ impl Fonts {
             let start = ceil_bound(&bounds, chars.len().saturating_sub(mid));
             let tail: String = chars[start..].iter().collect();
             let candidate = format!("…{tail}");
-            if self.measure_weighted(&candidate, size, face, bold) <= max_w {
+            if self.measure_uncached(&candidate, size, face, bold) <= max_w {
                 best = candidate;
                 lo = mid;
             } else {
@@ -1183,7 +1194,15 @@ impl Fonts {
     /// The cap is counted in complete grapheme clusters: a 4 096-character line may lose its
     /// tail, not half a cluster at the boundary.
     fn fit_candidate(&self, text: &str) -> (Vec<char>, bool) {
-        let total = text.chars().count();
+        // Count only up to the threshold: a megabyte-long tag must not be scanned in full just to
+        // learn that it is over the cap.
+        let mut total = 0usize;
+        for _ in text.chars() {
+            total += 1;
+            if total > Self::FIT_MEASURE {
+                break;
+            }
+        }
         if total <= Self::FIT_MEASURE {
             return (text.chars().collect(), false);
         }
@@ -1202,7 +1221,13 @@ impl Fonts {
     /// this mode throws away. Taking the first [`Self::FIT_CHARS`] of a path and then keeping its
     /// tail would keep the tail of the *prefix* — the same string for every row of the album.
     fn fit_candidate_tail(&self, text: &str) -> (Vec<char>, bool) {
-        let total = text.chars().count();
+        let mut total = 0usize;
+        for _ in text.chars() {
+            total += 1;
+            if total > Self::FIT_MEASURE {
+                break;
+            }
+        }
         if total <= Self::FIT_MEASURE {
             return (text.chars().collect(), false);
         }
@@ -1792,5 +1817,29 @@ mod tests {
         plain.set_scale(1.0);
         fonts.layout_line(&mut plain, "A", 0.0, 20.0, 19.0, Face::UiRegular, [1.0; 4]);
         assert!(plain.vertices.iter().all(|vertex| vertex.params[0] == 0.0));
+    }
+
+    #[test]
+    fn fitting_candidates_do_not_thrash_the_shaped_cache() {
+        let mut fonts = Fonts::new();
+        if !fonts.has_fonts() {
+            return;
+        }
+        let _ = fonts.measure("keep", 14.0, Face::UiRegular);
+        let before = fonts.shaped.len();
+        for width in (40..220).step_by(3) {
+            let fitted: String = fonts.fit(
+                "a title long enough to need several binary-search candidates",
+                14.0,
+                width as f32,
+                Face::UiRegular,
+            );
+            assert!(fitted.chars().count() <= 64);
+        }
+        assert_eq!(
+            fonts.shaped.len(),
+            before,
+            "fit candidates must not insert into the persistent shaped cache"
+        );
     }
 }

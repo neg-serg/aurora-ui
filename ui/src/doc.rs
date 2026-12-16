@@ -26,6 +26,7 @@
 //! a message about a markup file and not about a harness.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Mutex;
 
 use crate::build::{build, Bind, BuildProblem};
@@ -124,6 +125,20 @@ impl Doc {
         self.record(tree);
         render(tree, fonts, list, th, look)
     }
+
+    /// Paint a shared tree, recording the same `Rc` instead of cloning the whole tree into the
+    /// frame registry.
+    pub fn paint_shared(
+        &self,
+        tree: &Rc<Tree>,
+        fonts: &mut Fonts,
+        list: &mut DrawList,
+        th: &Theme,
+        look: &Look,
+    ) -> RenderPass {
+        crate::frame::record_owned(self.name, Rc::clone(tree));
+        render(tree, fonts, list, th, look)
+    }
 }
 
 /// A whole pane: parse → build → measure → layout → translate → record → render.
@@ -156,7 +171,7 @@ pub fn draw_with_tree(
     look: &Look,
     pane: Rect,
     ratio: f32,
-) -> Result<(RenderPass, Tree), BuildProblem> {
+) -> Result<(RenderPass, Rc<Tree>), BuildProblem> {
     let mut tree = doc.tree(bind, fonts)?;
     doc.frame(&mut tree, pane, ratio)?;
     // A right-to-left document is the same document read from the other edge: lay it out as the
@@ -165,7 +180,8 @@ pub fn draw_with_tree(
     if crate::i18n::rtl() {
         tree.mirror_in(pane);
     }
-    Ok((doc.paint(&tree, fonts, list, th, look), tree))
+    let tree = Rc::new(tree);
+    Ok((doc.paint_shared(&tree, fonts, list, th, look), tree))
 }
 
 #[cfg(test)]

@@ -366,13 +366,28 @@ fn resolve_token(
             pos: Pos::default(),
         })?
     };
-    if !is_token(&chosen, attr) {
-        return Err(BuildProblem {
-            message: format!("`{attr}=\"{chosen}\"` is not a theme token"),
-            pos: Pos::default(),
-        });
+    let token = static_token(&chosen, attr).ok_or_else(|| BuildProblem {
+        message: format!("`{attr}=\"{chosen}\"` is not a theme token"),
+        pos: Pos::default(),
+    })?;
+    Ok(token)
+}
+
+/// The static token a name resolves to, when the theme knows it.
+fn static_token(name: &str, attr: &str) -> Option<&'static str> {
+    if attr == "surface" && name == "none" {
+        return Some("none");
     }
-    Ok(Box::leak(chosen.into_boxed_str()))
+    crate::theme::Theme::TOKENS
+        .iter()
+        .copied()
+        .find(|token| *token == name)
+        .or_else(|| {
+            crate::theme::Theme::DERIVED
+                .iter()
+                .copied()
+                .find(|token| *token == name)
+        })
 }
 
 /// Whether a name is a colour the theme can answer: a settable token, or one of the hues it derives
@@ -380,9 +395,57 @@ fn resolve_token(
 /// node that is a plate only in some states — a tab under the pointer — says so, and the renderer
 /// already reads `none` as "no plate".
 fn is_token(name: &str, attr: &str) -> bool {
-    (attr == "surface" && name == "none")
-        || crate::theme::Theme::TOKENS.contains(&name)
-        || crate::theme::Theme::DERIVED.contains(&name)
+    static_token(name, attr).is_some()
+}
+
+/// Intern a class name for its process lifetime. The tree's style fields borrow `'static` names;
+/// a markup class is a fixed token, so each distinct name is leaked once instead of once per node
+/// per frame. (Color tokens and marks resolve to static literals and do not come through here.)
+fn intern_class(text: &str) -> &'static str {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static NAMES: OnceLock<Mutex<HashMap<String, &'static str>>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| Mutex::new(HashMap::new()));
+    let mut names = names.lock().unwrap_or_else(|poison| poison.into_inner());
+    if let Some(existing) = names.get(text) {
+        return *existing;
+    }
+    let leaked: &'static str = Box::leak(text.to_string().into_boxed_str());
+    names.insert(text.to_string(), leaked);
+    leaked
+}
+
+/// The static spelling of a mark name, if it is one the renderer knows.
+fn known_mark(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "folder" => "folder",
+        "note" => "note",
+        "folder-small" => "folder-small",
+        "note-small" => "note-small",
+        "speaker-on" => "speaker-on",
+        "speaker-off" => "speaker-off",
+        "caret" => "caret",
+        "dot" => "dot",
+        "rail" => "rail",
+        "rail-playing" => "rail-playing",
+        "rail-cursor" => "rail-cursor",
+        "bars" => "bars",
+        "aurora" => "aurora",
+        "switch-on" => "switch-on",
+        "switch-off" => "switch-off",
+        "tab-list" => "tab-list",
+        "tab-artists" => "tab-artists",
+        "tab-albums" => "tab-albums",
+        "tab-playlists" => "tab-playlists",
+        "tab-search" => "tab-search",
+        "tab-tag" => "tab-tag",
+        "tab-settings" => "tab-settings",
+        "transport-prev" => "transport-prev",
+        "transport-play" => "transport-play",
+        "transport-pause" => "transport-pause",
+        "transport-next" => "transport-next",
+        _ => return None,
+    })
 }
 
 fn flag(value: &str, bind: &dyn Bind, scope: Option<(&str, &str, usize)>) -> Option<bool> {
@@ -484,8 +547,7 @@ fn build_at(
 
     // Style: names only, and a name that is not a token is an error.
     if let Some(class) = element.attr("class") {
-        let leaked: &'static str = Box::leak(class.to_string().into_boxed_str());
-        node.style.class = Some(leaked);
+        node.style.class = Some(intern_class(class));
     }
     // `key="true"`: the run is a chord, and the renderer caps it. A flag and not a class, because
     // it is a fact about the text — the cap needs the measured advance — not about the surface.
@@ -805,27 +867,15 @@ fn build_at(
     if let Some(mark) = element.attr("mark") {
         // A literal name first — `mark="folder"` is the mark itself — and only a value that is not one
         // of them is looked up in the model (`mark="row.mark"`), the same order `ink` uses.
-        let mark = match mark {
-            "folder" | "note" | "folder-small" | "note-small" | "speaker-on" | "speaker-off" | "caret"
-            | "dot" | "rail" | "rail-playing" | "rail-cursor" | "bars" | "aurora" | "switch-on"
-            | "switch-off" | "tab-list" | "tab-artists" | "tab-albums" | "tab-playlists" | "tab-search"
-            | "tab-tag" | "tab-settings" | "transport-prev" | "transport-play" | "transport-pause"
-            | "transport-next" => mark.to_string(),
-            _ => resolve(mark, bind, scope).unwrap_or_else(|| mark.to_string()),
+        let resolved = if known_mark(mark).is_some() {
+            mark.to_string()
+        } else {
+            resolve(mark, bind, scope).unwrap_or_else(|| mark.to_string())
         };
-        node.props.mark = Some(match mark.as_str() {
-            "folder" | "note" | "folder-small" | "note-small" | "speaker-on" | "speaker-off" | "caret"
-            | "dot" | "rail" | "rail-playing" | "rail-cursor" | "bars" | "aurora" | "switch-on"
-            | "switch-off" | "tab-list" | "tab-artists" | "tab-albums" | "tab-playlists" | "tab-search"
-            | "tab-tag" | "tab-settings" | "transport-prev" | "transport-play" | "transport-pause"
-            | "transport-next" => Box::leak(mark.to_string().into_boxed_str()),
-            other => {
-                return Err(BuildProblem {
-                    message: format!("`mark=\"{other}\"` is not one of the marks this build knows"),
-                    pos: element.attr_pos("mark").unwrap_or(element.pos),
-                })
-            }
-        });
+        node.props.mark = Some(known_mark(&resolved).ok_or_else(|| BuildProblem {
+            message: format!("`mark=\"{resolved}\"` is not one of the marks this build knows"),
+            pos: element.attr_pos("mark").unwrap_or(element.pos),
+        })?);
     }
     if let Some(size) = element.attr("size") {
         node.props.size = Some(match size {
@@ -1534,5 +1584,25 @@ mod tests {
         assert_eq!(box_.style.shadow, Some(2.0));
         assert_eq!(box_.style.shadow_blur, Some(16.0));
         assert_eq!(box_.style.shadow_spread, Some((6.0, 8.0)));
+    }
+
+    #[test]
+    fn tokens_classes_and_marks_are_interned_across_builds() {
+        let document =
+            parse(r#"<pane class="probe-class"><label text="a.b" ink="text" mark="folder"/></pane>"#);
+        let bind = MapBind::new().with_text("a.b", "v");
+        let first = build(&document, &bind).expect("first tree");
+        let second = build(&document, &bind).expect("second tree");
+        assert!(std::ptr::eq(
+            first.root.style.class.unwrap(),
+            second.root.style.class.unwrap()
+        ));
+        assert!(std::ptr::eq(
+            first.root.children[0].style.ink.unwrap(),
+            second.root.children[0].style.ink.unwrap()
+        ));
+        let mark = first.root.children[0].props.mark.expect("the mark");
+        assert_eq!(mark, "folder");
+        assert!(std::ptr::eq(mark, known_mark("folder").unwrap()));
     }
 }

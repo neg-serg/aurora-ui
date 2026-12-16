@@ -14,12 +14,14 @@
 //! here).
 
 use std::cell::RefCell;
+use std::rc::Rc;
 
 use crate::tree::{Node, NodePath, Rect, Tree};
 
 thread_local! {
-    /// The trees of the frame being drawn, in paint order.
-    static FRAME: RefCell<Vec<(String, Tree)>> = const { RefCell::new(Vec::new()) };
+    /// The trees of the frame being drawn, in paint order. Shared by `Rc` so a frame keeps the
+    /// tree it painted without deep-cloning every node on every pane.
+    static FRAME: RefCell<Vec<(String, Rc<Tree>)>> = const { RefCell::new(Vec::new()) };
 }
 
 /// Start a new frame: everything recorded before belongs to the previous one.
@@ -28,8 +30,14 @@ pub fn begin() {
 }
 
 /// Record a tree painted in this frame, under the name that names it in the code (`queue`, `wall`).
+/// This convenience clones the tree; the draw path shares an `Rc` via [`record_owned`].
 pub fn record(name: &str, tree: &Tree) {
-    FRAME.with(|frame| frame.borrow_mut().push((name.to_string(), tree.clone())));
+    record_owned(name, Rc::new(tree.clone()));
+}
+
+/// Record an already-shared tree without cloning its nodes.
+pub fn record_owned(name: &str, tree: Rc<Tree>) {
+    FRAME.with(|frame| frame.borrow_mut().push((name.to_string(), tree)));
 }
 
 /// How many trees the frame holds. A frame that paints nothing records nothing.
@@ -77,14 +85,14 @@ pub fn hit_with<T>(x: f32, y: f32, mut map: impl FnMut(&str, &Node) -> Option<T>
 }
 
 /// The recorded tree for a surface, for tests and for a caller that wants the node itself.
-pub fn find(surface: &str) -> Option<Tree> {
+pub fn find(surface: &str) -> Option<Rc<Tree>> {
     FRAME.with(|frame| {
         frame
             .borrow()
             .iter()
             .rev()
             .find(|(name, _)| name == surface)
-            .map(|(_, tree)| tree.clone())
+            .map(|(_, tree)| Rc::clone(tree))
     })
 }
 
@@ -132,9 +140,12 @@ pub fn dump_with(mut hit: impl FnMut(&str, &Node) -> Option<crate::tree::Rect>) 
 /// a shelf of cells), so a walk here is cheap, and the dedupe is a linear scan of a few dozen keys
 /// rather than a set nobody would ever measure.
 pub fn image_keys(viewport: crate::tree::Rect) -> Vec<String> {
+    use std::collections::HashSet;
     let mut out: Vec<String> = Vec::new();
     FRAME.with(|frame| {
-        for (_, tree) in frame.borrow().iter() {
+        let frame = frame.borrow();
+        let mut seen: HashSet<String> = HashSet::new();
+        for (_, tree) in frame.iter() {
             crate::wants::for_each_visible(tree, viewport, |node| {
                 if let Some(key) = node
                     .props
@@ -143,7 +154,8 @@ pub fn image_keys(viewport: crate::tree::Rect) -> Vec<String> {
                     .map(|image| &image.key)
                     .filter(|key| !key.is_empty())
                 {
-                    if !out.contains(key) {
+                    if !seen.contains(key) {
+                        seen.insert(key.clone());
                         out.push(key.clone());
                     }
                 }

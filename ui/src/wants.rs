@@ -20,15 +20,19 @@ use crate::tree::{Node, Rect, Tree};
 /// (an artist line whose answer the model still owes). Both are read off the node, so this function
 /// is a function of the tree and nothing else.
 pub fn wants(tree: &Tree, viewport: Rect) -> Vec<String> {
+    use std::collections::HashSet;
     let mut out: Vec<String> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
     for_each_visible(tree, viewport, |node| {
         if let Some(image) = &node.props.image {
-            if !image.ready && !image.key.is_empty() && !out.contains(&image.key) {
+            if !image.ready && !image.key.is_empty() && !seen.contains(&image.key) {
+                seen.insert(image.key.clone());
                 out.push(image.key.clone());
             }
         }
         if let Some(want) = &node.props.want {
-            if !want.is_empty() && !out.contains(want) {
+            if !want.is_empty() && !seen.contains(want) {
+                seen.insert(want.clone());
                 out.push(want.clone());
             }
         }
