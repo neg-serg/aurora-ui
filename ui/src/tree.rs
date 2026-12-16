@@ -28,17 +28,26 @@ impl NodePath {
     /// The name is a path *segment*: it must not contain `.` or `[`, because those are the path's own
     /// syntax and a name that contains them makes every later lookup ambiguous.
     pub fn child(&self, name: &str) -> NodePath {
-        if self.0.is_empty() {
-            NodePath(name.to_string())
-        } else {
-            NodePath(format!("{}.{name}", self.0))
+        let mut out = String::with_capacity(self.0.len() + 1 + name.len());
+        if !self.0.is_empty() {
+            out.push_str(&self.0);
+            out.push('.');
         }
+        out.push_str(name);
+        NodePath(out)
     }
 
     /// The `index`-th child of a repeated element: `self.row` becomes `self.row[3]`.
     pub fn indexed(&self, name: &str, index: usize) -> NodePath {
-        let base = self.child(name);
-        NodePath(format!("{}[{index}]", base.0))
+        use std::fmt::Write as _;
+        let mut out = String::with_capacity(self.0.len() + 1 + name.len() + 8);
+        if !self.0.is_empty() {
+            out.push_str(&self.0);
+            out.push('.');
+        }
+        out.push_str(name);
+        let _ = write!(out, "[{index}]");
+        NodePath(out)
     }
 
     pub fn as_str(&self) -> &str {

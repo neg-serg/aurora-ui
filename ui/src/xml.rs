@@ -77,6 +77,8 @@ pub enum XmlError {
     DuplicateAttribute { element: String, attr: String, pos: Pos },
     /// A tag name that is not a name.
     BadName { found: String, pos: Pos },
+    /// Markup nested beyond the parser's stack-safe limit.
+    TooDeep { pos: Pos },
 }
 
 impl fmt::Display for XmlError {
@@ -95,11 +97,18 @@ impl fmt::Display for XmlError {
                 write!(f, "{pos}: <{element}> sets `{attr}` twice")
             }
             XmlError::BadName { found, pos } => write!(f, "{pos}: {found:?} is not a tag name"),
+            XmlError::TooDeep { pos } => {
+                write!(f, "{pos}: markup is nested too deeply (limit {MAX_DEPTH})")
+            }
         }
     }
 }
 
 impl std::error::Error for XmlError {}
+
+/// Deepest markup nesting the recursive parser accepts; a generated or hostile document fails as
+/// an error instead of overflowing the stack.
+const MAX_DEPTH: usize = 256;
 
 struct Parser<'a> {
     src: &'a [u8],
@@ -204,7 +213,10 @@ impl<'a> Parser<'a> {
     }
 
     /// An element starting at a `<` that is not a comment or a close tag.
-    fn read_element(&mut self) -> Result<Element, XmlError> {
+    fn read_element(&mut self, depth: usize) -> Result<Element, XmlError> {
+        if depth > MAX_DEPTH {
+            return Err(XmlError::TooDeep { pos: self.pos() });
+        }
         let pos = self.pos();
         self.skip_past("<");
         let name = self.read_name()?;
@@ -326,7 +338,7 @@ impl<'a> Parser<'a> {
                     break;
                 }
                 Some(b'<') => {
-                    children.push(self.read_element()?);
+                    children.push(self.read_element(depth + 1)?);
                 }
                 // A non-`<` byte after the trivia is **text that followed a comment**:
                 // `<a><!--note-->words</a>` is one content, not a parse failure. The next pass of
@@ -368,7 +380,7 @@ pub fn parse(source: &str) -> Result<Element, XmlError> {
             parser.skip_trivia()?;
         }
     }
-    let root = parser.read_element()?;
+    let root = parser.read_element(0)?;
     parser.skip_trivia()?;
     if let Some(byte) = parser.peek() {
         return Err(XmlError::Unexpected {
@@ -464,5 +476,18 @@ mod tests {
         // An empty document is a bad name at the start.
         let err = parse("").expect_err("an empty document");
         assert!(matches!(err, XmlError::BadName { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn nesting_beyond_the_limit_is_an_error_not_a_stack_overflow() {
+        let deep = format!(
+            "{}x{}",
+            "<pane>".repeat(MAX_DEPTH + 10),
+            "</pane>".repeat(MAX_DEPTH + 10)
+        );
+        let err = parse(&deep).expect_err("too deep");
+        assert!(matches!(err, XmlError::TooDeep { .. }), "{err:?}");
+        let okay = format!("{}x{}", "<pane>".repeat(MAX_DEPTH), "</pane>".repeat(MAX_DEPTH));
+        assert!(parse(&okay).is_ok());
     }
 }
