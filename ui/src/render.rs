@@ -2203,7 +2203,14 @@ pub fn render(tree: &Tree, fonts: &mut Fonts, list: &mut DrawList, th: &Theme, l
         };
         if emitted > 0 {
             pass.primitives += emitted;
-            pass.emitted.push((node.path.as_str().to_string(), emitted));
+            // The path strings are only consumed by paint diagnostics; without them keep the
+            // delivery count without allocating a full path clone per emitting node.
+            let path = if paint::enabled() {
+                node.path.as_str().to_string()
+            } else {
+                String::new()
+            };
+            pass.emitted.push((path, emitted));
         }
         // A clipping node bounds its whole subtree, and restores whatever clip was in force: a list
         // inside a clipped list must not inherit its parent's box as a hard limit by accident.

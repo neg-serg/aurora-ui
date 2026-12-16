@@ -89,22 +89,26 @@ pub fn hit_test(tree: &Tree, x: f32, y: f32) -> Option<&Node> {
 /// The nearest ancestor of `path` (itself included) that is `focusable` — the node a click or a key
 /// addresses rather than the label it happened to land on.
 pub fn interactive(tree: &Tree, path: &NodePath) -> Option<NodePath> {
-    if let Some(node) = tree.find(path.as_str()) {
-        if node.state.focusable {
-            return Some(node.path.clone());
+    fn is_ancestor(candidate: &str, target: &str) -> bool {
+        if candidate.is_empty() {
+            return true;
+        }
+        target == candidate
+            || target
+                .strip_prefix(candidate)
+                .is_some_and(|rest| rest.starts_with('.') || rest.starts_with('['))
+    }
+    fn visit(node: &Node, target: &str, best: &mut Option<NodePath>) {
+        if node.state.focusable && is_ancestor(node.path.as_str(), target) {
+            *best = Some(node.path.clone());
+        }
+        for child in &node.children {
+            visit(child, target, best);
         }
     }
-    let mut cut = path.as_str().rfind('.');
-    while let Some(index) = cut {
-        let candidate = &path.as_str()[..index];
-        if let Some(node) = tree.find(candidate) {
-            if node.state.focusable {
-                return Some(node.path.clone());
-            }
-        }
-        cut = candidate.rfind('.');
-    }
-    None
+    let mut best = None;
+    visit(&tree.root, path.as_str(), &mut best);
+    best
 }
 
 /// Handle one pointer event: hover state is written onto the tree, and the outcome names the node.
