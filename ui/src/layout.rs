@@ -257,6 +257,8 @@ struct Engine {
     engine: TaffyTree<()>,
     nodes: std::collections::HashMap<crate::tree::NodePath, Slot>,
     epoch: u64,
+    /// The root style last sent to taffy; an unchanged frame must not dirty the root subtree.
+    root_style: Option<Style>,
 }
 
 /// One path's standing in the engine: its id, the style the style-cache saw last, and the children it was given.
@@ -299,7 +301,12 @@ pub fn layout_as(key: &str, tree: &mut Tree, extent: (f32, f32), scale: f32) -> 
             Some(engine) => engine,
             None => engines.entry(key.to_string()).or_default(),
         };
-        let Engine { engine, nodes, epoch } = engine;
+        let Engine {
+            engine,
+            nodes,
+            epoch,
+            root_style,
+        } = engine;
         *epoch = epoch.wrapping_add(1);
         let current = *epoch;
         let root = sync(engine, nodes, &tree.root, None, current)?;
@@ -307,7 +314,7 @@ pub fn layout_as(key: &str, tree: &mut Tree, extent: (f32, f32), scale: f32) -> 
         // synced with the current epoch, and a stale node left in the graph would keep taking part
         // in the layout of a tree it is not in.
         prune(engine, nodes, current);
-        lay(engine, root, tree, extent, scale)
+        lay(engine, root, tree, extent, scale, root_style)
     })
 }
 
@@ -323,6 +330,7 @@ fn lay(
     tree: &mut Tree,
     extent: (f32, f32),
     scale: f32,
+    root_style_cache: &mut Option<Style>,
 ) -> Result<(), LayoutProblem> {
     // The frame *is* the root's box, whatever the root asked for: a column with no fixed size lays
     // out to zero, and a zero root makes every child zero too — a bug that would look like "nothing
@@ -332,9 +340,12 @@ fn lay(
         width: length(extent.0.max(0.0)),
         height: length(extent.1.max(0.0)),
     };
-    engine
-        .set_style(root, root_style)
-        .map_err(|e| LayoutProblem(format!("the root's style was refused: {e:?}")))?;
+    if root_style_cache.as_ref() != Some(&root_style) {
+        engine
+            .set_style(root, root_style.clone())
+            .map_err(|e| LayoutProblem(format!("the root's style was refused: {e:?}")))?;
+        *root_style_cache = Some(root_style);
+    }
     // taffy rounds to whole *logical* units by default. That is wrong for us: at 1.25x and 2x a
     // device pixel is a fraction of a logical unit, so rounding here would forbid half-pixel
     // positions and then our own snap would have nothing left to do. Keep taffy fractional; the
