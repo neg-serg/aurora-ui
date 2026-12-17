@@ -42,12 +42,15 @@ The API is pre-1.0 and may change. Pin a revision for reproducible builds.
 
 ## Screenshots
 
-These are screens of the Aurora player drawn through this toolkit, using synthetic demo tracks and
-generated cover art. The application's screens and player code are **not** part of this repository.
+These are 1600×900 frames of the Aurora desktop player drawn through this toolkit, using a
+synthetic demo library with generated cover art and artist portraits. The application's screens and
+player code are **not** part of this repository.
 
-| Queue | Search | Settings |
-|---|---|---|
-| ![Queue screen](docs/screenshots/queue.png) | ![Search screen](docs/screenshots/search.png) | ![Settings screen](docs/screenshots/settings.png) |
+| Queue | Browse |
+|---|---|
+| ![Queue screen](docs/screenshots/queue.png) | ![Browse screen](docs/screenshots/browse.png) |
+| Search | Settings |
+| ![Search screen](docs/screenshots/search.png) | ![Settings screen](docs/screenshots/settings.png) |
 
 ## Scope
 
@@ -58,7 +61,7 @@ the document pipeline and the exact crate boundary.
 
 ## License and contributions
 
-Source code and the original demo screenshots are available under **MPL-2.0**, without the Exhibit B
+Source code and the demo screenshots are available under **MPL-2.0**, without the Exhibit B
 "Incompatible With Secondary Licenses" notice. See [`LICENSE`](LICENSE).
 
 Contributions are accepted under MPL-2.0 with the Developer Certificate of Origin 1.1; there is no
